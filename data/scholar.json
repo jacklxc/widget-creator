@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "source": "google_scholar",
+  "author": {
+    "name": "Xiangci Li",
+    "affiliation": "Applied Scientist at Amazon Web Services",
+    "scholar_id": "DfYeDPwAAAAJ",
+    "profile_url": "https://scholar.google.com/citations?user=DfYeDPwAAAAJ&hl=en"
+  },
+  "updated_at": "2026-12-27T07:00:44Z",
+  "metrics": {
+    "citations": 381,
+    "citations_5y": 370,
+    "h_index": 13,
+    "h_index_5y": 13,
+    "i10_index": 13,
+    "i10_index_5y": 13
+  },
+  "deltas": {
+    "vs_previous": {
+      "citations": null,
+      "h_index": null,
+      "i10_index": null,
+      "baseline_date": null
+    },
+    "last_7d": {
+      "citations": null,
+      "baseline_date": null
+    },
+    "last_30d": {
+      "citations": null,
+      "baseline_date": null
+    },
+    "ytd": {
+      "citations": null,
+      "baseline_date": null
+    }
+  },
+  "history": [
+    {
+      "date": "2026-12-27",
+      "citations": 381,
+      "h_index": 13,
+      "i10_index": 13
+    }
+  ],
+  "citations_by_year": [
+    {
+      "year": 2019,
+      "count": 2
+    },
+    {
+      "year": 2020,
+      "count": 9
+    },
+    {
+      "year": 2021,
+      "count": 25
+    },
+    {
+      "year": 2022,
+      "count": 48
+    },
+    {
+      "year": 2023,
+      "count": 27
+    },
+    {
+      "year": 2024,
+      "count": 61
+    },
+    {
+      "year": 2025,
+      "count": 83
+    },
+    {
+      "year": 2026,
+      "count": 126
+    }
+  ],
+  "top_papers": [
+    {
+      "title": "A Paragraph-level Multi-task Learning Model for Scientific Fact-Verification",
+      "year": 2021,
+      "citations": 53,
+      "venue": "The AAAI-21 Workshop on Scientific Document Understanding, 2021",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:9yKSN-GCB0IC"
+    },
+    {
+      "title": "Scientific Discourse Tagging for Evidence Extraction",
+      "year": 2021,
+      "citations": 49,
+      "venue": "EACL 2021: The 16th Conference of the European Chapter of the Association …, 2021",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:2osOgNQ5qMEC"
+    },
+    {
+      "title": "Building deep learning models for evidence classification from the open access biomedical literature",
+      "year": 2019,
+      "citations": 43,
+      "venue": "Database 2019, baz034, 2019",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:u-x6o8ySG0sC"
+    },
+    {
+      "title": "Related Work and Citation Text Generation: A Survey",
+      "year": 2024,
+      "citations": 35,
+      "venue": "EMNLP 2024: The 2024 Conference on Empirical Methods in Natural Language …, 2024",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:WF5omc3nYNoC"
+    },
+    {
+      "title": "CORWA: A Citation-Oriented Related Work Annotation Dataset",
+      "year": 2022,
+      "citations": 27,
+      "venue": "NAACL 2022: 2022 Annual Conference of the North American Chapter of the …, 2022",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:Tyk-4Ss8FVUC"
+    }
+  ]
+}
