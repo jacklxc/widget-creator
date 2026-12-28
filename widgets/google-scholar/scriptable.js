@@ -2,16 +2,17 @@
 // Source repo: https://github.com/jacklxc/widget-creator
 //
 // Shows ONLY what matters:
-//   - Total Citations + h-index + net new citations in your chosen window (default: 14 days)
+//   - Total Citations + h-index + i10-index + net new citations in your chosen window (default: 30 days / 1m)
 //   - WHICH specific papers gained citations in that window (pure increments, NO cumulative noise)
+//   - Papers without prior history use their FIRST recorded snapshot as baseline (never 0)
 //   - Daily new-citation bars matching your chosen window
 //
 // Direct iPhone fetch (6h throttled) persists compact history in iCloud `Scriptable/scholar.json`.
 // Respects CAPTCHA/rate-limits: never bypasses, backs off 12h, falls back to iCloud/GitHub/cache.
 //
 // Widget Parameter (optional, combine with "|"):
-//   - Empty: 14-day window + auto direct fetch (>6h stale)
-//   - "14" / "14d" / "7" / "30": set custom lookback window in days (1–120)
+//   - Empty: 30-day (1 month) window + auto direct fetch (>6h stale)
+//   - "30" / "30d" / "1m" / "14d" / "7d": set custom lookback window in days (1–120)
 //   - "refresh": force one direct fetch now
 //   - "icloud": read only iCloud `Scriptable/scholar.json` (no network)
 //   - "no-direct": skip direct Scholar fetch, use GitHub/iCloud only
@@ -19,7 +20,7 @@
 //   Examples: "14", "30d", "7d|refresh", "14d|icloud"
 
 const DEFAULT_SCHOLAR_ID = "DfYeDPwAAAAJ";
-const DEFAULT_WINDOW_DAYS = 14;
+const DEFAULT_WINDOW_DAYS = 30;
 const DEFAULT_DATA_URL =
   "https://raw.githubusercontent.com/jacklxc/widget-creator/main/data/scholar.json";
 const ICLOUD_FILENAME = "scholar.json";
@@ -75,9 +76,13 @@ function parseWidgetParams(raw) {
   for (const part of parts) {
     const low = part.toLowerCase();
     const dayMatch = low.match(/^(\d{1,3})d?$/);
+    const monMatch = low.match(/^(\d{1,2})m$/);
     if (dayMatch) {
       const n = parseInt(dayMatch[1], 10);
       if (n >= 1 && n <= 120) windowDays = n;
+    } else if (monMatch) {
+      const m = parseInt(monMatch[1], 10);
+      if (m >= 1 && m <= 4) windowDays = m * 30;
     } else if (["refresh", "icloud", "no-direct"].includes(low)) {
       mode = low;
     } else if (/^https?:\/\//i.test(part)) {
@@ -367,29 +372,21 @@ function computeWindowSummary(data, windowDays) {
       const sDates = Object.keys(snaps).sort();
       if (!sDates.length) continue;
       const curCit = snaps[sDates[sDates.length - 1]];
-      const baseCit = countOnOrBefore(snaps, baselineIso);
-
-      if (baseCit !== null) {
-        const gain = curCit - baseCit;
-        if (gain > 0) {
-          gainers.push({
-            title: rec.title || "Untitled",
-            gain,
-            isNew: false,
-          });
-        }
-      } else if (rec.first_seen && rec.first_seen > baselineIso && curCit > 0) {
-        // Brand-new paper added during this window
+      // Never use 0 as baseline: use snapshot at/before window start,
+      // or the paper's earliest recorded snapshot if it had no earlier history.
+      const baseAtWindow = countOnOrBefore(snaps, baselineIso);
+      const baseCit = baseAtWindow !== null ? baseAtWindow : snaps[sDates[0]];
+      const gain = curCit - baseCit;
+      if (gain > 0) {
         gainers.push({
           title: rec.title || "Untitled",
-          gain: curCit,
-          isNew: true,
+          gain,
         });
       }
     }
   }
 
-  gainers.sort((a, b) => (b.gain - a.gain) || (a.isNew === b.isNew ? 0 : a.isNew ? -1 : 1));
+  gainers.sort((a, b) => (b.gain - a.gain) || a.title.localeCompare(b.title));
 
   // Daily bars filtered to the selected window (capped to reasonable display)
   const cutoffIso = shiftIsoDate(todayIso, -windowDays);
@@ -397,17 +394,18 @@ function computeWindowSummary(data, windowDays) {
     (g) => g.date > cutoffIso
   );
 
+  const fmtWin = (d) => (d === 30 ? "1m" : `${d}d`);
   const label = !baselineIso
-    ? `${windowDays}d`
+    ? fmtWin(windowDays)
     : isPartialWindow
     ? `${actualDays}d`
-    : `${windowDays}d`;
+    : fmtWin(windowDays);
 
   const sectionTitle = !baselineIso
-    ? `NEW BY PAPER (${windowDays}D)`
+    ? `NEW BY PAPER (${fmtWin(windowDays).toUpperCase()})`
     : isPartialWindow
-    ? `NEW SINCE ${shortDate(baselineIso)} (${actualDays}D / GOAL ${windowDays}D)`
-    : `NEW BY PAPER (LAST ${windowDays}D)`;
+    ? `NEW SINCE ${shortDate(baselineIso)} (${actualDays}D / GOAL ${fmtWin(windowDays).toUpperCase()})`
+    : `NEW BY PAPER (LAST ${fmtWin(windowDays).toUpperCase()})`;
 
   return {
     windowDays,
@@ -545,8 +543,7 @@ function mergeSnapshot(existing, snapshot, nowDate = new Date()) {
       (p.delta_7d || 0) > 0 ||
       (p.delta_prev || 0) > 0 ||
       (p.delta_30d || 0) > 0 ||
-      (p.delta_since_start || 0) > 0 ||
-      p.is_new
+      (p.delta_since_start || 0) > 0
   );
   gainers.sort((a, b) => {
     const keys = [
@@ -865,8 +862,7 @@ function addGainRows(parent, gainers, limit, fontSize, spacing, emptyText) {
   shown.forEach((p, idx) => {
     const row = parent.addStack();
     row.centerAlignContent();
-    const badgeTxt = p.isNew ? `NEW +${p.gain}` : `+${p.gain}`;
-    addPill(row, badgeTxt, true, Math.max(fontSize - 1, 8));
+    addPill(row, `+${p.gain}`, true, Math.max(fontSize - 1, 8));
     row.addSpacer(6);
 
     const title = row.addText(p.title);
@@ -910,20 +906,21 @@ function buildSmall(data, win, sourceLabel) {
 
   w.addSpacer(4);
 
-  const kpi = w.addStack();
-  kpi.bottomAlignContent();
-  const total = kpi.addText(fmtNum(data.metrics.citations));
+  const total = w.addText(fmtNum(data.metrics.citations));
   total.font = Font.boldRoundedSystemFont(28);
   total.textColor = THEME.textPrimary;
   total.minimumScaleFactor = 0.7;
   total.lineLimit = 1;
-  kpi.addSpacer();
-  const hTxt = kpi.addText(`h ${fmtNum(data.metrics.h_index)}`);
-  hTxt.font = Font.semiboldSystemFont(11);
-  hTxt.textColor = THEME.textSecondary;
 
-  w.addSpacer(3);
-  addPill(w, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 9);
+  w.addSpacer(2);
+  const subKpi = w.addStack();
+  subKpi.centerAlignContent();
+  addPill(subKpi, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 8.5);
+  subKpi.addSpacer();
+  const hiTxt = subKpi.addText(`h ${fmtNum(data.metrics.h_index)} · i10 ${fmtNum(data.metrics.i10_index)}`);
+  hiTxt.font = Font.semiboldSystemFont(8.5);
+  hiTxt.textColor = THEME.textSecondary;
+  hiTxt.lineLimit = 1;
 
   w.addSpacer(7);
 
@@ -965,9 +962,20 @@ function buildMedium(data, win, sourceLabel) {
   addPill(left, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 9);
 
   left.addSpacer(8);
-  const hVal = left.addText(`h-index  ${fmtNum(data.metrics.h_index)}`);
-  hVal.font = Font.semiboldSystemFont(11.5);
-  hVal.textColor = THEME.textSecondary;
+  const idxRow = left.addStack();
+  idxRow.spacing = 12;
+  const addIdx = (label, val) => {
+    const col = idxRow.addStack();
+    col.layoutVertically();
+    const vt = col.addText(fmtNum(val));
+    vt.font = Font.boldSystemFont(13);
+    vt.textColor = THEME.textPrimary;
+    const lt = col.addText(label);
+    lt.font = Font.mediumSystemFont(8.5);
+    lt.textColor = THEME.textMuted;
+  };
+  addIdx("h-index", data.metrics.h_index);
+  addIdx("i10-index", data.metrics.i10_index);
 
   left.addSpacer();
   const upd = left.addText(fmtUpdatedAt(data.updated_at, sourceLabel));
@@ -1004,7 +1012,7 @@ function buildLarge(data, win, sourceLabel) {
   head.centerAlignContent();
   const tb = head.addStack();
   tb.layoutVertically();
-  const tag = tb.addText(`GOOGLE SCHOLAR · LAST ${win.windowDays} DAYS`);
+  const tag = tb.addText(`GOOGLE SCHOLAR · LAST ${win.windowDays === 30 ? "1 MONTH" : `${win.windowDays} DAYS`}`);
   tag.font = Font.boldSystemFont(9.5);
   tag.textColor = THEME.accent;
   const name = tb.addText((data.author && data.author.name) || "Citations");
@@ -1026,14 +1034,20 @@ function buildLarge(data, win, sourceLabel) {
   addPill(kpi, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 10);
   kpi.addSpacer();
 
-  const hCol = kpi.addStack();
-  hCol.layoutVertically();
-  const hv = hCol.addText(fmtNum(data.metrics.h_index));
-  hv.font = Font.boldSystemFont(18);
-  hv.textColor = THEME.textPrimary;
-  const hl = hCol.addText("h-index");
-  hl.font = Font.mediumSystemFont(9);
-  hl.textColor = THEME.textMuted;
+  const idxs = kpi.addStack();
+  idxs.spacing = 14;
+  const addIdx = (lbl, val) => {
+    const col = idxs.addStack();
+    col.layoutVertically();
+    const v = col.addText(fmtNum(val));
+    v.font = Font.boldSystemFont(18);
+    v.textColor = THEME.textPrimary;
+    const l = col.addText(lbl);
+    l.font = Font.mediumSystemFont(9);
+    l.textColor = THEME.textMuted;
+  };
+  addIdx("h-index", data.metrics.h_index);
+  addIdx("i10-index", data.metrics.i10_index);
 
   w.addSpacer(10);
 

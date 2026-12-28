@@ -113,8 +113,8 @@ class FetchScholarTests(unittest.TestCase):
         p1 = next(p for p in merged["recent_gainers"] if p["title"] == "Paper A")
         self.assertEqual(p1["delta_prev"], 1)
         self.assertEqual(p1["delta_7d"], 3)
-        p3 = next(p for p in merged["recent_gainers"] if p["title"] == "New Paper C")
-        self.assertTrue(p3["is_new"])
+        # Newly seen paper with no prior snapshot uses today as baseline (not 0), so excluded from gainers
+        self.assertFalse(any(p["title"] == "New Paper C" for p in merged["recent_gainers"]))
         self.assertEqual(vj.validate_scholar_data(merged), [])
 
     def test_validator_catches_bad_data(self) -> None:

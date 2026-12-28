@@ -693,7 +693,7 @@ def merge_snapshot(
             "snapshots": _prune_paper_snapshots(snaps, today_date),
         }
 
-    # Recent gainers: ONLY papers that actually gained citations recently
+    # Recent gainers: ONLY papers that actually gained citations vs a recorded baseline (never 0)
     gainers = [
         p
         for p in paper_rows
@@ -701,7 +701,6 @@ def merge_snapshot(
         or (p["delta_prev"] or 0) > 0
         or (p["delta_30d"] or 0) > 0
         or (p["delta_since_start"] or 0) > 0
-        or p["is_new"]
     ]
     gainers.sort(
         key=lambda p: (
