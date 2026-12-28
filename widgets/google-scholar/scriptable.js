@@ -1,19 +1,44 @@
 // Google Scholar Recent Citation Growth Widget for iPhone Scriptable
 // Source repo: https://github.com/jacklxc/widget-creator
 //
-// Focuses on SHORT-TERM new citation growth and which specific papers gained citations.
-// Automatically compares remote GitHub JSON and local iCloud `scholar.json`, picking the newest!
+// Features:
+//   - Direct iPhone fetch from Google Scholar (throttled to once every 6 hours)
+//   - Persists schema v2 history & per-paper citation deltas in iCloud `Scriptable/scholar.json`
+//   - Focuses on SHORT-TERM daily new citations and WHICH specific papers gained citations
+//   - Respects CAPTCHA/rate-limits: never bypasses, backs off 12h, falls back to iCloud/GitHub/cache
 //
 // Widget Parameter (optional):
-//   - Empty: compares default GitHub Raw URL and iCloud `scholar.json`
-//   - "icloud": reads only iCloud `Scriptable/scholar.json`
-//   - "https://...": overrides the remote JSON URL
+//   - Empty: auto (iPhone direct fetch if >6h stale, otherwise freshest of iCloud/GitHub)
+//   - "refresh": force one direct fetch now (when testing in-app)
+//   - "icloud": read only iCloud `Scriptable/scholar.json` (no network fetch)
+//   - "no-direct": skip direct Scholar fetch, use GitHub/iCloud only
+//   - "https://...": override fallback remote JSON URL
 
+const DEFAULT_SCHOLAR_ID = "DfYeDPwAAAAJ";
 const DEFAULT_DATA_URL =
   "https://raw.githubusercontent.com/jacklxc/widget-creator/main/data/scholar.json";
 const ICLOUD_FILENAME = "scholar.json";
 const CACHE_FILENAME = "google-scholar-widget-cache.json";
-const REQUEST_TIMEOUT = 10;
+const META_FILENAME = "google-scholar-widget-meta.json";
+
+const DIRECT_REFRESH_MS = 6 * 60 * 60 * 1000; // 6 hours
+const BLOCK_BACKOFF_MS = 12 * 60 * 60 * 1000; // 12 hours after block/captcha
+const MAX_HISTORY_DAYS = 90;
+const MAX_DAILY_GAINS = 30;
+const MAX_PAPER_SNAPSHOT_DAYS = 60;
+const MAX_TOP_PAPERS = 8;
+const MAX_RECENT_GAINERS = 10;
+const REQUEST_TIMEOUT = 12;
+
+const BLOCK_MARKERS = [
+  "gs_captcha_ccl",
+  "unusual traffic",
+  "/sorry/index",
+  "recaptcha",
+  "g-recaptcha",
+  "automated queries",
+  "not a robot",
+];
 
 const THEME = {
   bgTop: Color.dynamic(new Color("#FFFFFF"), new Color("#0E1117")),
@@ -30,19 +55,434 @@ const THEME = {
   divider: Color.dynamic(new Color("#0F172A", 0.08), new Color("#FFFFFF", 0.09)),
 };
 
-function makeBackgroundGradient() {
-  const grad = new LinearGradient();
-  grad.colors = [THEME.bgTop, THEME.bgBottom];
-  grad.locations = [0, 1];
-  grad.startPoint = new Point(0, 0);
-  grad.endPoint = new Point(0, 1);
-  return grad;
+// ---------------- Text & HTML Helpers ----------------
+
+function decodeHtml(str) {
+  return String(str || "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&nbsp;/g, " ");
 }
 
-function readCache() {
+function stripTags(str) {
+  return decodeHtml(String(str || "").replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function toInt(val, fallback = null) {
+  if (val === null || val === undefined || typeof val === "boolean") return fallback;
+  if (typeof val === "number" && isFinite(val)) return Math.trunc(val);
+  const cleaned = String(val).replace(/[^\d-]/g, "");
+  if (!cleaned || cleaned === "-") return fallback;
+  const n = parseInt(cleaned, 10);
+  return isNaN(n) ? fallback : n;
+}
+
+function makePaperId(title, url) {
+  if (url) {
+    const m = String(url).match(/citation_for_view=([^&]+)/i);
+    if (m && m[1]) {
+      const decoded = decodeURIComponent(m[1]);
+      const parts = decoded.split(":");
+      const token = parts[parts.length - 1].trim();
+      if (token) return `gs_${token}`;
+    }
+  }
+  // Simple deterministic FNV-1a 32-bit hash fallback
+  const norm = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  let h = 2166136261;
+  for (let i = 0; i < norm.length; i++) {
+    h ^= norm.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `t_${h.toString(16)}`;
+}
+
+// ---------------- Google Scholar Parser & Merger (schema v2) ----------------
+
+function parseGoogleScholarHtml(pageHtml, scholarId) {
+  const htmlStr = String(pageHtml || "");
+  const lower = htmlStr.toLowerCase();
+  if (BLOCK_MARKERS.some((m) => lower.includes(m))) {
+    return { ok: false, blocked: true, error: "CAPTCHA/anti-bot page detected" };
+  }
+
+  const nameMatch = htmlStr.match(/<div[^>]*id=["']gsc_prf_in["'][^>]*>([\s\S]*?)<\/div>/i);
+  const affilMatch = htmlStr.match(/<div[^>]*class=["'][^"']*\bgsc_prf_il\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+
+  const statCells = [];
+  const statRe = /<td[^>]*class=["'][^"']*\bgsc_rsb_std\b[^"']*["'][^>]*>([\s\S]*?)<\/td>/gi;
+  let sm;
+  while ((sm = statRe.exec(htmlStr)) !== null) {
+    statCells.push(stripTags(sm[1]));
+  }
+  if (statCells.length < 6) {
+    return { ok: false, blocked: false, error: `Stats table missing (${statCells.length} cells)` };
+  }
+
+  const citations = toInt(statCells[0]);
+  const citations5y = toInt(statCells[1]);
+  const hIndex = toInt(statCells[2]);
+  const hIndex5y = toInt(statCells[3]);
+  const i10Index = toInt(statCells[4]);
+  const i10Index5y = toInt(statCells[5]);
+  if (citations === null || hIndex === null || i10Index === null) {
+    return { ok: false, blocked: false, error: "Failed parsing integer metrics" };
+  }
+
+  const papers = [];
+  const rowRe = /<tr[^>]*class=["'][^"']*\bgsc_a_tr\b[^"']*["'][^>]*>([\s\S]*?)<\/tr>/gi;
+  let rm;
+  while ((rm = rowRe.exec(htmlStr)) !== null) {
+    const rowHtml = rm[1];
+    const titleMatch = rowHtml.match(/<a\b([^>]*\bgsc_a_at\b[^>]*)>([\s\S]*?)<\/a>/i);
+    if (!titleMatch) continue;
+    const attrs = titleMatch[1];
+    const title = stripTags(titleMatch[2]);
+    if (!title) continue;
+
+    let url = "";
+    const hrefMatch = attrs.match(/href=["']([^"']*)["']/i);
+    if (hrefMatch && hrefMatch[1]) {
+      const href = decodeHtml(hrefMatch[1]);
+      url = href.startsWith("http") ? href : `https://scholar.google.com${href.startsWith("/") ? "" : "/"}${href}`;
+    }
+
+    const grayMatches = [];
+    const grayRe = /<div[^>]*class=["'][^"']*\bgs_gray\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi;
+    let gm;
+    while ((gm = grayRe.exec(rowHtml)) !== null) {
+      grayMatches.push(stripTags(gm[1]));
+    }
+    const venue = grayMatches.length >= 2 ? grayMatches[1] : "";
+
+    const citeMatch = rowHtml.match(/<a[^>]*class=["'][^"']*\bgsc_a_ac\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
+    const paperCitations = citeMatch ? toInt(stripTags(citeMatch[1]), 0) : 0;
+
+    const yearMatch = rowHtml.match(/<span[^>]*class=["'][^"']*\bgsc_a_hc\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i);
+    const year = yearMatch ? toInt(stripTags(yearMatch[1]), null) : null;
+
+    papers.push({
+      id: makePaperId(title, url),
+      title,
+      year,
+      citations: paperCitations || 0,
+      venue,
+      url,
+    });
+  }
+
+  papers.sort((a, b) => (b.citations - a.citations) || ((b.year || 0) - (a.year || 0)));
+
+  return {
+    ok: true,
+    snapshot: {
+      source: "iphone_direct",
+      scholar_id: scholarId,
+      profile_url: `https://scholar.google.com/citations?user=${encodeURIComponent(scholarId)}&hl=en`,
+      name: nameMatch ? stripTags(nameMatch[1]) : scholarId,
+      affiliation: affilMatch ? stripTags(affilMatch[1]) : "",
+      citations,
+      citations_5y: citations5y,
+      h_index: hIndex,
+      h_index_5y: hIndex5y,
+      i10_index: i10Index,
+      i10_index_5y: i10Index5y,
+      papers,
+    },
+  };
+}
+
+function isoDateUTC(dateObj) {
+  return dateObj.toISOString().slice(0, 10);
+}
+
+function shiftIsoDate(isoDate, deltaDays) {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return isoDateUTC(d);
+}
+
+function baselineOnOrBefore(history, targetIso) {
+  let found = null;
+  for (let i = 0; i < history.length; i++) {
+    if (history[i].date <= targetIso) found = history[i];
+  }
+  return found;
+}
+
+function countOnOrBefore(snapshots, targetIso) {
+  const dates = Object.keys(snapshots).filter((d) => d <= targetIso).sort();
+  if (!dates.length) return null;
+  return snapshots[dates[dates.length - 1]];
+}
+
+function prunePaperSnapshots(snapshots, todayIso, keepDays = MAX_PAPER_SNAPSHOT_DAYS) {
+  const dates = Object.keys(snapshots).sort();
+  if (!dates.length) return {};
+  const cutoffIso = shiftIsoDate(todayIso, -keepDays);
+  const before = dates.filter((d) => d < cutoffIso);
+  const inside = dates.filter((d) => d >= cutoffIso);
+
+  const out = {};
+  if (before.length) {
+    const anchor = before[before.length - 1];
+    out[anchor] = snapshots[anchor];
+  }
+  for (const d of inside) {
+    const val = snapshots[d];
+    const keys = Object.keys(out).sort();
+    if (!keys.length || val !== out[keys[keys.length - 1]]) {
+      out[d] = val;
+    }
+  }
+  if (!Object.keys(out).length) {
+    const last = dates[dates.length - 1];
+    out[last] = snapshots[last];
+  }
+  return out;
+}
+
+function computeDeltas(history) {
+  const emptyFull = { citations: null, h_index: null, i10_index: null, baseline_date: null };
+  const emptyCite = { citations: null, baseline_date: null };
+  if (!history.length) {
+    return {
+      vs_previous: emptyFull,
+      last_7d: emptyCite,
+      last_30d: emptyCite,
+      since_start: emptyCite,
+    };
+  }
+  const latest = history[history.length - 1];
+  const prev = history.length >= 2 ? history[history.length - 2] : null;
+  const earliest = history[0];
+  const win = (days) => {
+    const b = baselineOnOrBefore(history, shiftIsoDate(latest.date, -days));
+    return b ? { citations: latest.citations - b.citations, baseline_date: b.date } : emptyCite;
+  };
+  return {
+    vs_previous: prev
+      ? {
+          citations: latest.citations - prev.citations,
+          h_index: latest.h_index - prev.h_index,
+          i10_index: latest.i10_index - prev.i10_index,
+          baseline_date: prev.date,
+        }
+      : emptyFull,
+    last_7d: win(7),
+    last_30d: win(30),
+    since_start: prev
+      ? { citations: latest.citations - earliest.citations, baseline_date: earliest.date }
+      : emptyCite,
+  };
+}
+
+function computeDailyGains(history) {
+  if (history.length < 2) return [];
+  const gains = [];
+  for (let i = 1; i < history.length; i++) {
+    gains.push({
+      date: history[i].date,
+      gain: history[i].citations - history[i - 1].citations,
+      citations: history[i].citations,
+    });
+  }
+  return gains.slice(-MAX_DAILY_GAINS);
+}
+
+function mergeSnapshot(existing, snapshot, nowDate = new Date()) {
+  const todayIso = isoDateUTC(nowDate);
+  const updatedAt = nowDate.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  // 1. Global history (last 90 days)
+  const histMap = {};
+  if (existing && Array.isArray(existing.history)) {
+    for (const h of existing.history) {
+      if (h && /^\d{4}-\d{2}-\d{2}$/.test(String(h.date || ""))) {
+        const c = toInt(h.citations);
+        const hi = toInt(h.h_index);
+        const i10 = toInt(h.i10_index);
+        if (c !== null && hi !== null && i10 !== null) {
+          histMap[h.date] = { date: h.date, citations: c, h_index: hi, i10_index: i10 };
+        }
+      }
+    }
+  }
+  histMap[todayIso] = {
+    date: todayIso,
+    citations: snapshot.citations,
+    h_index: snapshot.h_index,
+    i10_index: snapshot.i10_index,
+  };
+  const sortedHistory = Object.keys(histMap).sort().map((d) => histMap[d]).slice(-MAX_HISTORY_DAYS);
+  const prevGlobalDate = sortedHistory.length >= 2 ? sortedHistory[sortedHistory.length - 2].date : null;
+  const globalStartDate = sortedHistory[0].date;
+  const d7Iso = shiftIsoDate(todayIso, -7);
+  const d30Iso = shiftIsoDate(todayIso, -30);
+
+  // 2. Per-paper compact history
+  const migratingFromV1 = !(existing && existing.paper_history && typeof existing.paper_history === "object");
+  const paperHistory = {};
+  if (!migratingFromV1) {
+    for (const [pid, info] of Object.entries(existing.paper_history)) {
+      if (!info || typeof info !== "object") continue;
+      const snaps = {};
+      if (info.snapshots && typeof info.snapshots === "object") {
+        for (const [d, v] of Object.entries(info.snapshots)) {
+          const iv = toInt(v);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(d) && iv !== null) snaps[d] = iv;
+        }
+      }
+      const sKeys = Object.keys(snaps).sort();
+      paperHistory[pid] = {
+        title: String(info.title || ""),
+        year: toInt(info.year),
+        venue: String(info.venue || ""),
+        url: String(info.url || ""),
+        first_seen: String(info.first_seen || (sKeys.length ? sKeys[0] : todayIso)),
+        snapshots: snaps,
+      };
+    }
+  }
+
+  for (const p of snapshot.papers || []) {
+    if (!p.title) continue;
+    const pid = p.id || makePaperId(p.title, p.url);
+    const rec = paperHistory[pid];
+    if (!rec) {
+      paperHistory[pid] = {
+        title: p.title,
+        year: toInt(p.year),
+        venue: String(p.venue || ""),
+        url: String(p.url || ""),
+        first_seen: todayIso,
+        snapshots: { [todayIso]: p.citations || 0 },
+      };
+    } else {
+      rec.title = p.title;
+      rec.year = toInt(p.year);
+      if (p.venue) rec.venue = String(p.venue);
+      if (p.url) rec.url = String(p.url);
+      rec.snapshots[todayIso] = p.citations || 0;
+    }
+  }
+
+  const hasGlobal7d = baselineOnOrBefore(sortedHistory, d7Iso) !== null;
+  const hasGlobal30d = baselineOnOrBefore(sortedHistory, d30Iso) !== null;
+  const paperRows = [];
+  const prunedPaperHistory = {};
+
+  for (const [pid, rec] of Object.entries(paperHistory)) {
+    const sDates = Object.keys(rec.snapshots).sort();
+    if (!sDates.length) continue;
+    const curCit = rec.snapshots[sDates[sDates.length - 1]];
+    const isNew = !migratingFromV1 && rec.first_seen === todayIso && prevGlobalDate !== null;
+
+    const prevCit = prevGlobalDate ? countOnOrBefore(rec.snapshots, prevGlobalDate) : null;
+    const deltaPrev = prevCit !== null ? curCit - prevCit : null;
+
+    const base7 = hasGlobal7d ? countOnOrBefore(rec.snapshots, d7Iso) : null;
+    const delta7d = base7 !== null ? curCit - base7 : null;
+
+    const base30 = hasGlobal30d ? countOnOrBefore(rec.snapshots, d30Iso) : null;
+    const delta30d = base30 !== null ? curCit - base30 : null;
+
+    const earliestD = sDates[0];
+    const deltaSinceStart = earliestD < todayIso ? curCit - rec.snapshots[earliestD] : null;
+
+    paperRows.push({
+      id: pid,
+      title: rec.title,
+      year: rec.year,
+      citations: curCit,
+      delta_prev: deltaPrev,
+      delta_7d: delta7d,
+      delta_30d: delta30d,
+      delta_since_start: deltaSinceStart,
+      is_new: isNew,
+      venue: rec.venue,
+      url: rec.url,
+    });
+    prunedPaperHistory[pid] = {
+      title: rec.title,
+      year: rec.year,
+      venue: rec.venue,
+      url: rec.url,
+      first_seen: rec.first_seen,
+      snapshots: prunePaperSnapshots(rec.snapshots, todayIso),
+    };
+  }
+
+  const gainers = paperRows.filter(
+    (p) =>
+      (p.delta_7d || 0) > 0 ||
+      (p.delta_prev || 0) > 0 ||
+      (p.delta_30d || 0) > 0 ||
+      (p.delta_since_start || 0) > 0 ||
+      p.is_new
+  );
+  gainers.sort((a, b) => {
+    const keys = [
+      ["delta_7d", -1],
+      ["delta_prev", -1],
+      ["delta_30d", -1],
+      ["delta_since_start", -1],
+    ];
+    for (const [k, def] of keys) {
+      const av = a[k] !== null ? a[k] : def;
+      const bv = b[k] !== null ? b[k] : def;
+      if (bv !== av) return bv - av;
+    }
+    if (a.is_new !== b.is_new) return a.is_new ? -1 : 1;
+    return b.citations - a.citations;
+  });
+
+  const topPapers = [...paperRows]
+    .sort((a, b) => (b.citations - a.citations) || ((b.year || 0) - (a.year || 0)))
+    .slice(0, MAX_TOP_PAPERS);
+
+  const prevMetrics = (existing && existing.metrics) || {};
+  return {
+    schema_version: 2,
+    source: snapshot.source,
+    author: {
+      name: snapshot.name,
+      affiliation: snapshot.affiliation,
+      scholar_id: snapshot.scholar_id,
+      profile_url: snapshot.profile_url,
+    },
+    updated_at: updatedAt,
+    tracking_since: globalStartDate,
+    metrics: {
+      citations: snapshot.citations,
+      citations_5y: snapshot.citations_5y !== null ? snapshot.citations_5y : prevMetrics.citations_5y ?? null,
+      h_index: snapshot.h_index,
+      h_index_5y: snapshot.h_index_5y !== null ? snapshot.h_index_5y : prevMetrics.h_index_5y ?? null,
+      i10_index: snapshot.i10_index,
+      i10_index_5y: snapshot.i10_index_5y !== null ? snapshot.i10_index_5y : prevMetrics.i10_index_5y ?? null,
+    },
+    deltas: computeDeltas(sortedHistory),
+    daily_gains: computeDailyGains(sortedHistory),
+    recent_gainers: gainers.slice(0, MAX_RECENT_GAINERS),
+    history: sortedHistory,
+    top_papers: topPapers,
+    paper_history: prunedPaperHistory,
+  };
+}
+
+// ---------------- Storage & Network ----------------
+
+function readLocalJson(filename) {
   try {
     const fm = FileManager.local();
-    const path = fm.joinPath(fm.documentsDirectory(), CACHE_FILENAME);
+    const path = fm.joinPath(fm.documentsDirectory(), filename);
     if (!fm.fileExists(path)) return null;
     return JSON.parse(fm.readString(path));
   } catch (_) {
@@ -50,27 +490,37 @@ function readCache() {
   }
 }
 
-function writeCache(data) {
+function writeLocalJson(filename, data) {
   try {
     const fm = FileManager.local();
-    fm.writeString(fm.joinPath(fm.documentsDirectory(), CACHE_FILENAME), JSON.stringify(data));
+    fm.writeString(fm.joinPath(fm.documentsDirectory(), filename), JSON.stringify(data));
   } catch (_) {}
 }
 
-async function readICloudData() {
+async function readICloudJson(filename) {
   try {
     const fm = FileManager.iCloud();
-    const path = fm.joinPath(fm.documentsDirectory(), ICLOUD_FILENAME);
+    const path = fm.joinPath(fm.documentsDirectory(), filename);
     if (!fm.fileExists(path)) return null;
     if (!fm.isFileDownloaded(path)) await fm.downloadFileFromiCloud(path);
-    const parsed = JSON.parse(fm.readString(path));
-    return parsed && parsed.metrics ? parsed : null;
+    return JSON.parse(fm.readString(path));
   } catch (_) {
     return null;
   }
 }
 
-async function fetchRemoteData(url) {
+function writeICloudJson(filename, data) {
+  try {
+    const fm = FileManager.iCloud();
+    const path = fm.joinPath(fm.documentsDirectory(), filename);
+    fm.writeString(path, JSON.stringify(data, null, 2) + "\n");
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function fetchRemoteJson(url) {
   try {
     const req = new Request(url);
     req.timeoutInterval = REQUEST_TIMEOUT;
@@ -78,6 +528,29 @@ async function fetchRemoteData(url) {
     return parsed && parsed.metrics ? parsed : null;
   } catch (_) {
     return null;
+  }
+}
+
+async function fetchScholarDirect(scholarId) {
+  const url = `https://scholar.google.com/citations?user=${encodeURIComponent(scholarId)}&hl=en&sortby=cited&cstart=0&pagesize=100`;
+  try {
+    const req = new Request(url);
+    req.timeoutInterval = REQUEST_TIMEOUT;
+    req.headers = {
+      Accept: "text/html,application/xhtml+xml",
+      "Accept-Language": "en-US,en;q=0.9",
+    };
+    const body = await req.loadString();
+    const status = req.response ? req.response.statusCode : 200;
+    if (status === 403 || status === 429 || status === 503) {
+      return { ok: false, blocked: true, error: `HTTP ${status}` };
+    }
+    if (status >= 400) {
+      return { ok: false, blocked: false, error: `HTTP ${status}` };
+    }
+    return parseGoogleScholarHtml(body, scholarId);
+  } catch (err) {
+    return { ok: false, blocked: false, error: String(err) };
   }
 }
 
@@ -89,43 +562,88 @@ function timestampMs(data) {
 
 async function loadBestData(paramRaw) {
   const param = (paramRaw || "").trim();
-  if (param.toLowerCase() === "icloud") {
-    const ic = await readICloudData();
-    if (ic) {
-      writeCache(ic);
-      return { data: ic, sourceLabel: "iCloud" };
+  const mode = param.toLowerCase();
+  const remoteUrl = /^https?:\/\//i.test(param) ? param : DEFAULT_DATA_URL;
+
+  const icloud = await readICloudJson(ICLOUD_FILENAME);
+  const validICloud = icloud && icloud.metrics ? icloud : null;
+
+  if (mode === "icloud") {
+    if (validICloud) {
+      writeLocalJson(CACHE_FILENAME, validICloud);
+      return { data: validICloud, sourceLabel: "iCloud" };
     }
-    const cached = readCache();
+    const cached = readLocalJson(CACHE_FILENAME);
     return cached ? { data: cached, sourceLabel: "cached" } : { data: null, sourceLabel: "none" };
   }
 
-  const url = /^https?:\/\//i.test(param) ? param : DEFAULT_DATA_URL;
-  const [remote, icloud] = await Promise.all([fetchRemoteData(url), readICloudData()]);
+  const cached = readLocalJson(CACHE_FILENAME);
+  let base = validICloud;
+  let baseLabel = "iCloud";
+  if (!base && cached && cached.metrics) {
+    base = cached;
+    baseLabel = "cached";
+  }
 
-  let chosen = null;
-  let sourceLabel = "none";
-  if (remote && icloud) {
-    if (timestampMs(icloud) >= timestampMs(remote)) {
-      chosen = icloud;
-      sourceLabel = "iCloud";
-    } else {
-      chosen = remote;
-      sourceLabel = "GitHub";
+  const nowMs = Date.now();
+  const meta = readLocalJson(META_FILENAME) || {};
+  const lastBlockedMs = meta.blocked_at ? Date.parse(meta.blocked_at) : 0;
+  const inBackoff = !isNaN(lastBlockedMs) && nowMs - lastBlockedMs < BLOCK_BACKOFF_MS;
+  const forceRefresh = mode === "refresh";
+  const allowDirect = mode !== "no-direct";
+  const baseAgeMs = nowMs - timestampMs(base);
+  const scholarId = (base && base.author && base.author.scholar_id) || DEFAULT_SCHOLAR_ID;
+
+  // 1. Try direct iPhone fetch when allowed & stale (or explicitly forced)
+  if (allowDirect && (forceRefresh || (!inBackoff && baseAgeMs > DIRECT_REFRESH_MS))) {
+    const directRes = await fetchScholarDirect(scholarId);
+    if (directRes.ok) {
+      const merged = mergeSnapshot(base, directRes.snapshot, new Date(nowMs));
+      writeLocalJson(CACHE_FILENAME, merged);
+      writeICloudJson(ICLOUD_FILENAME, merged);
+      writeLocalJson(META_FILENAME, { last_ok_at: merged.updated_at, blocked_at: null });
+      return { data: merged, sourceLabel: "Direct" };
     }
-  } else if (icloud) {
-    chosen = icloud;
-    sourceLabel = "iCloud";
-  } else if (remote) {
+    if (directRes.blocked) {
+      writeLocalJson(META_FILENAME, {
+        ...meta,
+        blocked_at: new Date(nowMs).toISOString(),
+        last_error: directRes.error,
+      });
+      if (base) {
+        return { data: base, sourceLabel: `${baseLabel} · blocked` };
+      }
+    }
+  }
+
+  // 2. Compare with remote GitHub JSON if present
+  const remote = await fetchRemoteJson(remoteUrl);
+  let chosen = base;
+  let sourceLabel = baseLabel;
+  if (remote && (!chosen || timestampMs(remote) > timestampMs(chosen))) {
     chosen = remote;
     sourceLabel = "GitHub";
   }
 
   if (chosen) {
-    writeCache(chosen);
+    writeLocalJson(CACHE_FILENAME, chosen);
+    if (inBackoff && allowDirect && sourceLabel !== "Direct") {
+      sourceLabel = `${sourceLabel} · cooldown`;
+    }
     return { data: chosen, sourceLabel };
   }
-  const cached = readCache();
-  return cached ? { data: cached, sourceLabel: "cached" } : { data: null, sourceLabel: "none" };
+  return { data: null, sourceLabel: "none" };
+}
+
+// ---------------- UI Rendering ----------------
+
+function makeBackgroundGradient() {
+  const grad = new LinearGradient();
+  grad.colors = [THEME.bgTop, THEME.bgBottom];
+  grad.locations = [0, 1];
+  grad.startPoint = new Point(0, 0);
+  grad.endPoint = new Point(0, 1);
+  return grad;
 }
 
 function fmtNum(n) {
@@ -262,8 +780,7 @@ function getPaperList(data) {
   }
   const top = Array.isArray(data.top_papers) ? data.top_papers : [];
   const since = data.tracking_since ? shortDate(data.tracking_since) : "";
-  const title = since ? `TRACKING SINCE ${since}` : "TOP PAPERS";
-  return { title, items: top, hasGains: false };
+  return { title: since ? `TRACKING SINCE ${since}` : "TOP PAPERS", items: top, hasGains: false };
 }
 
 function buildErrorWidget() {
@@ -274,7 +791,7 @@ function buildErrorWidget() {
   t.font = Font.boldSystemFont(14);
   t.textColor = THEME.textPrimary;
   w.addSpacer(6);
-  const m = w.addText("No data found. Check network or run fetch_scholar.py --sync-icloud.");
+  const m = w.addText("No data yet. Check Wi-Fi/cellular connection and retry.");
   m.font = Font.regularSystemFont(10.5);
   m.textColor = THEME.textSecondary;
   return w;
@@ -293,7 +810,7 @@ function buildSmall(data, sourceLabel) {
   tag.textColor = THEME.accent;
   head.addSpacer();
   const upd = head.addText(fmtUpdatedAt(data.updated_at, sourceLabel));
-  upd.font = Font.mediumSystemFont(8);
+  upd.font = Font.mediumSystemFont(7.8);
   upd.textColor = THEME.textMuted;
 
   w.addSpacer(4);
@@ -350,7 +867,6 @@ function buildMedium(data, sourceLabel) {
   row.layoutHorizontally();
   row.topAlignContent();
 
-  // Left: Total + short-term deltas
   const left = row.addStack();
   left.layoutVertically();
   left.size = new Size(124, 0);
@@ -396,12 +912,12 @@ function buildMedium(data, sourceLabel) {
 
   left.addSpacer();
   const upd = left.addText(fmtUpdatedAt(data.updated_at, sourceLabel));
-  upd.font = Font.mediumSystemFont(8);
+  upd.font = Font.mediumSystemFont(7.8);
   upd.textColor = THEME.textMuted;
+  upd.lineLimit = 1;
 
   row.addSpacer(10);
 
-  // Right: Recent daily gains chart + top gaining papers
   const right = row.addStack();
   right.layoutVertically();
 
@@ -457,7 +973,7 @@ function buildLarge(data, sourceLabel) {
   name.textColor = THEME.textPrimary;
   head.addSpacer();
   const upd = head.addText(fmtUpdatedAt(data.updated_at, sourceLabel));
-  upd.font = Font.mediumSystemFont(9.5);
+  upd.font = Font.mediumSystemFont(9);
   upd.textColor = THEME.textMuted;
 
   w.addSpacer(8);
