@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate data/scholar.json against the Scriptable widget contract."""
+"""Validate data/scholar.json against the Scriptable widget contract (schema v2)."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ def validate_scholar_data(data: Any) -> list[str]:
     if not isinstance(data, dict):
         return ["Root JSON value must be an object."]
 
-    if data.get("schema_version") != 1:
-        errors.append("schema_version must be 1.")
+    if data.get("schema_version") != 2:
+        errors.append("schema_version must be 2.")
 
     if not isinstance(data.get("source"), str) or not data["source"]:
         errors.append("source must be a non-empty string.")
@@ -31,6 +31,10 @@ def validate_scholar_data(data: Any) -> list[str]:
     updated_at = data.get("updated_at")
     if not isinstance(updated_at, str) or not ISO_TS_RE.match(updated_at):
         errors.append("updated_at must be an ISO-8601 UTC timestamp ending in Z.")
+
+    tracking_since = data.get("tracking_since")
+    if not isinstance(tracking_since, str) or not ISO_DATE_RE.match(tracking_since):
+        errors.append("tracking_since must be YYYY-MM-DD.")
 
     author = data.get("author")
     if not isinstance(author, dict):
@@ -56,7 +60,7 @@ def validate_scholar_data(data: Any) -> list[str]:
     if not isinstance(deltas, dict):
         errors.append("deltas must be an object.")
     else:
-        for key in ("vs_previous", "last_7d", "last_30d", "ytd"):
+        for key in ("vs_previous", "last_7d", "last_30d", "since_start"):
             entry = deltas.get(key)
             if not isinstance(entry, dict):
                 errors.append(f"deltas.{key} must be an object.")
@@ -69,6 +73,35 @@ def validate_scholar_data(data: Any) -> list[str]:
                 not isinstance(bdate, str) or not ISO_DATE_RE.match(bdate)
             ):
                 errors.append(f"deltas.{key}.baseline_date must be YYYY-MM-DD or null.")
+
+    daily_gains = data.get("daily_gains")
+    if not isinstance(daily_gains, list):
+        errors.append("daily_gains must be an array.")
+    else:
+        for idx, item in enumerate(daily_gains):
+            if not isinstance(item, dict):
+                errors.append(f"daily_gains[{idx}] must be an object.")
+                continue
+            if not isinstance(item.get("date"), str) or not ISO_DATE_RE.match(item["date"]):
+                errors.append(f"daily_gains[{idx}].date must be YYYY-MM-DD.")
+            if not _is_int(item.get("gain")):
+                errors.append(f"daily_gains[{idx}].gain must be an integer.")
+            if not _is_int(item.get("citations")) or item["citations"] < 0:
+                errors.append(f"daily_gains[{idx}].citations must be a non-negative integer.")
+
+    for list_field in ("recent_gainers", "top_papers"):
+        items = data.get(list_field)
+        if not isinstance(items, list):
+            errors.append(f"{list_field} must be an array.")
+            continue
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                errors.append(f"{list_field}[{idx}] must be an object.")
+                continue
+            if not isinstance(item.get("title"), str) or not item["title"]:
+                errors.append(f"{list_field}[{idx}].title must be a non-empty string.")
+            if not _is_int(item.get("citations")) or item["citations"] < 0:
+                errors.append(f"{list_field}[{idx}].citations must be a non-negative integer.")
 
     history = data.get("history")
     if not isinstance(history, list) or not history:
@@ -90,31 +123,8 @@ def validate_scholar_data(data: Any) -> list[str]:
                 if not _is_int(item.get(field)) or item[field] < 0:
                     errors.append(f"history[{idx}].{field} must be a non-negative integer.")
 
-    cby = data.get("citations_by_year")
-    if not isinstance(cby, list):
-        errors.append("citations_by_year must be an array.")
-    else:
-        for idx, item in enumerate(cby):
-            if not isinstance(item, dict):
-                errors.append(f"citations_by_year[{idx}] must be an object.")
-                continue
-            if not _is_int(item.get("year")):
-                errors.append(f"citations_by_year[{idx}].year must be an integer.")
-            if not _is_int(item.get("count")) or item["count"] < 0:
-                errors.append(f"citations_by_year[{idx}].count must be a non-negative integer.")
-
-    papers = data.get("top_papers")
-    if not isinstance(papers, list):
-        errors.append("top_papers must be an array.")
-    else:
-        for idx, item in enumerate(papers):
-            if not isinstance(item, dict):
-                errors.append(f"top_papers[{idx}] must be an object.")
-                continue
-            if not isinstance(item.get("title"), str) or not item["title"]:
-                errors.append(f"top_papers[{idx}].title must be a non-empty string.")
-            if not _is_int(item.get("citations")) or item["citations"] < 0:
-                errors.append(f"top_papers[{idx}].citations must be a non-negative integer.")
+    if not isinstance(data.get("paper_history"), dict):
+        errors.append("paper_history must be an object.")
 
     return errors
 
@@ -136,7 +146,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"VALIDATION ERROR: {err}", file=sys.stderr)
         return 1
 
-    print(f"OK: {path} is valid (schema v{data['schema_version']}).")
+    print(
+        f"OK: {path} is valid (schema v{data['schema_version']}, "
+        f"{len(data['paper_history'])} papers tracked, {len(data['recent_gainers'])} recent gainers)."
+    )
     return 0
 
 

@@ -69,12 +69,23 @@ python3 scripts/fetch_scholar.py \
 
 ## 小组件功能
 
-- **三种尺寸自适应**：
-  - **Small**：总引用量 + 增量徽章（7d / prev / 30d）+ 迷你趋势图 + `h-index` / `i10-index`
-  - **Medium**：左侧核心指标与 7d/30d 增量，右侧年度柱状图（或历史折线）+ 最高引论文
-  - **Large**：完整 KPI 栏 + 大尺寸趋势图/柱状图 + Top 4 论文引用数
-- **深色/浅色模式自动适配**（iOS 动态色）
-- **本地缓存兜底**：断网或请求超时时自动展示上次缓存的数据并标注 `cached`
+### 1. Google Scholar 短期新增追踪（`widgets/google-scholar/scriptable.js`）
+聚焦**短期新增长趋势**与**具体哪篇文章涨了引用**（不再堆砌前几年累计历史）：
+- **Small**：总引用量 + 短期新增徽章（`7d` / `new`）+ 近期每日新增柱状图 + 当期涨幅第 1 的论文
+- **Medium**：左侧核心指标与 `new / 7d` 增量，右侧近期每日新增柱状图 + 最近涨引用的论文
+- **Large**：完整 KPI 栏 + 近 21 天每日新增柱状图 + **Recently Cited Papers**（Top 5 涨引用论文）
+- **数据源自动优选**：同时对比 GitHub Raw URL 与 iCloud `Scriptable/scholar.json`，自动使用更新时间最新的那份
+
+> ⚠️ **关于 GitHub Actions 拉取失败**：Google Scholar 会拦截云端机房 IP（如 GitHub Actions）。解决方法二选一：
+> 1. **在 GitHub Actions 配置 `SERPAPI_KEY`**（Repo Settings → Secrets and variables → Actions → Secrets），云端就能每天稳定自动抓；
+> 2. **在你的 Mac 本机抓取**（家庭 IP 正常可抓），跑下面命令会同时更新仓库 JSON 并同步到 iCloud Scriptable：
+>    ```bash
+>    python3 scripts/fetch_scholar.py --sync-icloud
+>    ```
+>    在没有 `SERPAPI_KEY` 时，GitHub Actions 遇到 Google Scholar 拦截会自动输出 `::warning::` 并跳过，不再每天发红字报错邮件。
+
+### 2. Stock Levels 股票点位小组件（`widgets/stock-levels/scriptable.js`）
+配合 `stock-analysis` 仓库使用，默认直接读取 iCloud `Scriptable/stocks.json`（私人持仓不经过 GitHub）。
 
 ## JSON 数据契约 (`schema_version: 1`)
 

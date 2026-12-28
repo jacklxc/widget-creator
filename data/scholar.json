@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "source": "google_scholar",
   "author": {
     "name": "Xiangci Li",
@@ -7,7 +7,8 @@
     "scholar_id": "DfYeDPwAAAAJ",
     "profile_url": "https://scholar.google.com/citations?user=DfYeDPwAAAAJ&hl=en"
   },
-  "updated_at": "2026-12-27T07:00:44Z",
+  "updated_at": "2026-12-28T00:34:36Z",
+  "tracking_since": "2026-12-27",
   "metrics": {
     "citations": 381,
     "citations_5y": 370,
@@ -18,10 +19,10 @@
   },
   "deltas": {
     "vs_previous": {
-      "citations": null,
-      "h_index": null,
-      "i10_index": null,
-      "baseline_date": null
+      "citations": 0,
+      "h_index": 0,
+      "i10_index": 0,
+      "baseline_date": "2026-12-27"
     },
     "last_7d": {
       "citations": null,
@@ -31,88 +32,339 @@
       "citations": null,
       "baseline_date": null
     },
-    "ytd": {
-      "citations": null,
-      "baseline_date": null
+    "since_start": {
+      "citations": 0,
+      "baseline_date": "2026-12-27"
     }
   },
+  "daily_gains": [
+    {
+      "date": "2026-12-28",
+      "gain": 0,
+      "citations": 381
+    }
+  ],
+  "recent_gainers": [],
   "history": [
     {
       "date": "2026-12-27",
       "citations": 381,
       "h_index": 13,
       "i10_index": 13
-    }
-  ],
-  "citations_by_year": [
-    {
-      "year": 2019,
-      "count": 2
     },
     {
-      "year": 2020,
-      "count": 9
-    },
-    {
-      "year": 2021,
-      "count": 25
-    },
-    {
-      "year": 2022,
-      "count": 48
-    },
-    {
-      "year": 2023,
-      "count": 27
-    },
-    {
-      "year": 2024,
-      "count": 61
-    },
-    {
-      "year": 2025,
-      "count": 83
-    },
-    {
-      "year": 2026,
-      "count": 126
+      "date": "2026-12-28",
+      "citations": 381,
+      "h_index": 13,
+      "i10_index": 13
     }
   ],
   "top_papers": [
     {
+      "id": "gs_9yKSN-GCB0IC",
       "title": "A Paragraph-level Multi-task Learning Model for Scientific Fact-Verification",
       "year": 2021,
       "citations": 53,
+      "delta_prev": 0,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": 0,
+      "is_new": false,
       "venue": "The AAAI-21 Workshop on Scientific Document Understanding, 2021",
-      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:9yKSN-GCB0IC"
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:9yKSN-GCB0IC"
     },
     {
+      "id": "gs_2osOgNQ5qMEC",
       "title": "Scientific Discourse Tagging for Evidence Extraction",
       "year": 2021,
       "citations": 49,
+      "delta_prev": 0,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": 0,
+      "is_new": false,
       "venue": "EACL 2021: The 16th Conference of the European Chapter of the Association …, 2021",
-      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:2osOgNQ5qMEC"
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:2osOgNQ5qMEC"
     },
     {
+      "id": "gs_u-x6o8ySG0sC",
       "title": "Building deep learning models for evidence classification from the open access biomedical literature",
       "year": 2019,
       "citations": 43,
+      "delta_prev": 0,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": 0,
+      "is_new": false,
       "venue": "Database 2019, baz034, 2019",
-      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:u-x6o8ySG0sC"
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:u-x6o8ySG0sC"
     },
     {
+      "id": "gs_WF5omc3nYNoC",
       "title": "Related Work and Citation Text Generation: A Survey",
       "year": 2024,
       "citations": 35,
+      "delta_prev": 0,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": 0,
+      "is_new": false,
       "venue": "EMNLP 2024: The 2024 Conference on Empirical Methods in Natural Language …, 2024",
-      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:WF5omc3nYNoC"
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:WF5omc3nYNoC"
     },
     {
+      "id": "gs_Tyk-4Ss8FVUC",
       "title": "CORWA: A Citation-Oriented Related Work Annotation Dataset",
       "year": 2022,
       "citations": 27,
+      "delta_prev": 0,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": 0,
+      "is_new": false,
       "venue": "NAACL 2022: 2022 Annual Conference of the North American Chapter of the …, 2022",
-      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&citation_for_view=DfYeDPwAAAAJ:Tyk-4Ss8FVUC"
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:Tyk-4Ss8FVUC"
+    },
+    {
+      "id": "gs_UebtZRa9Y70C",
+      "title": "How Does Knowledge Selection Help Retrieval Augmented Generation?",
+      "year": 2025,
+      "citations": 25,
+      "delta_prev": null,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": null,
+      "is_new": false,
+      "venue": "Findings of EMNLP 2025: The 2025 Conference on Empirical Methods in Natural …, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:UebtZRa9Y70C"
+    },
+    {
+      "id": "gs_Se3iqnhoufwC",
+      "title": "Wizard of Shopping: Target-Oriented E-commerce Dialogue Generation with Decision Tree Branching",
+      "year": 2025,
+      "citations": 21,
+      "delta_prev": null,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": null,
+      "is_new": false,
+      "venue": "ACL 2025: The 63rd Annual Meeting of the Association for Computational …, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:Se3iqnhoufwC"
+    },
+    {
+      "id": "gs_W7OEmFMy1HYC",
+      "title": "Explaining Relationships Among Research Papers",
+      "year": 2025,
+      "citations": 20,
+      "delta_prev": null,
+      "delta_7d": null,
+      "delta_30d": null,
+      "delta_since_start": null,
+      "is_new": false,
+      "venue": "COLING 2025: The 31st International Conference on Computational Linguistics, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:W7OEmFMy1HYC"
     }
-  ]
+  ],
+  "paper_history": {
+    "gs_9yKSN-GCB0IC": {
+      "title": "A Paragraph-level Multi-task Learning Model for Scientific Fact-Verification",
+      "year": 2021,
+      "venue": "The AAAI-21 Workshop on Scientific Document Understanding, 2021",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:9yKSN-GCB0IC",
+      "first_seen": "2026-12-27",
+      "snapshots": {
+        "2026-12-27": 53
+      }
+    },
+    "gs_2osOgNQ5qMEC": {
+      "title": "Scientific Discourse Tagging for Evidence Extraction",
+      "year": 2021,
+      "venue": "EACL 2021: The 16th Conference of the European Chapter of the Association …, 2021",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:2osOgNQ5qMEC",
+      "first_seen": "2026-12-27",
+      "snapshots": {
+        "2026-12-27": 49
+      }
+    },
+    "gs_u-x6o8ySG0sC": {
+      "title": "Building deep learning models for evidence classification from the open access biomedical literature",
+      "year": 2019,
+      "venue": "Database 2019, baz034, 2019",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:u-x6o8ySG0sC",
+      "first_seen": "2026-12-27",
+      "snapshots": {
+        "2026-12-27": 43
+      }
+    },
+    "gs_WF5omc3nYNoC": {
+      "title": "Related Work and Citation Text Generation: A Survey",
+      "year": 2024,
+      "venue": "EMNLP 2024: The 2024 Conference on Empirical Methods in Natural Language …, 2024",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:WF5omc3nYNoC",
+      "first_seen": "2026-12-27",
+      "snapshots": {
+        "2026-12-27": 35
+      }
+    },
+    "gs_Tyk-4Ss8FVUC": {
+      "title": "CORWA: A Citation-Oriented Related Work Annotation Dataset",
+      "year": 2022,
+      "venue": "NAACL 2022: 2022 Annual Conference of the North American Chapter of the …, 2022",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:Tyk-4Ss8FVUC",
+      "first_seen": "2026-12-27",
+      "snapshots": {
+        "2026-12-27": 27
+      }
+    },
+    "gs_UebtZRa9Y70C": {
+      "title": "How Does Knowledge Selection Help Retrieval Augmented Generation?",
+      "year": 2025,
+      "venue": "Findings of EMNLP 2025: The 2025 Conference on Empirical Methods in Natural …, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:UebtZRa9Y70C",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 25
+      }
+    },
+    "gs_Se3iqnhoufwC": {
+      "title": "Wizard of Shopping: Target-Oriented E-commerce Dialogue Generation with Decision Tree Branching",
+      "year": 2025,
+      "venue": "ACL 2025: The 63rd Annual Meeting of the Association for Computational …, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:Se3iqnhoufwC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 21
+      }
+    },
+    "gs_W7OEmFMy1HYC": {
+      "title": "Explaining Relationships Among Research Papers",
+      "year": 2025,
+      "venue": "COLING 2025: The 31st International Conference on Computational Linguistics, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:W7OEmFMy1HYC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 20
+      }
+    },
+    "gs_Y0pCki6q_DkC": {
+      "title": "Cited Text Spans for Scientific Citation Text Generation",
+      "year": 2024,
+      "venue": "The 4th Workshop on Scholarly Document Processing @ ACL 2024, 2024",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:Y0pCki6q_DkC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 20
+      }
+    },
+    "gs_d1gkVwhDpl0C": {
+      "title": "Context-aware Stand-alone Neural Spelling Correction",
+      "year": 2020,
+      "venue": "Findings of the Association for Computational Linguistics: EMNLP 2020, 407-414, 2020",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:d1gkVwhDpl0C",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 19
+      }
+    },
+    "gs_ufrVoPGSRksC": {
+      "title": "Minimal Evidence Group Identification for Claim Verification",
+      "year": 2025,
+      "venue": "Proceedings of the 5th Workshop on Trustworthy NLP (TrustNLP 2025), 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:ufrVoPGSRksC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 15
+      }
+    },
+    "gs_zYLM7Y9cAGgC": {
+      "title": "Automatic Related Work Generation: A Meta Study",
+      "year": 2022,
+      "venue": "",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:zYLM7Y9cAGgC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 15
+      }
+    },
+    "gs_IjCSPb-OGe4C": {
+      "title": "CASPR: A Commonsense Reasoning-based Conversational Socialbot",
+      "year": 2021,
+      "venue": "ALEXA PRIZE SOCIALBOT GRAND CHALLENGE 4 PROCEEDINGS, 2021",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:IjCSPb-OGe4C",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 13
+      }
+    },
+    "gs_YsMSGLbcyi4C": {
+      "title": "Contextualizing Generated Citation Texts",
+      "year": 2024,
+      "venue": "LREC-COLING 2024: The 2024 Joint International Conference on Computational …, 2024",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:YsMSGLbcyi4C",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 9
+      }
+    },
+    "gs_eQOLeE2rZwMC": {
+      "title": "A Knowledge Plug-and-Play Test Bed for Open-domain Dialogue Generation",
+      "year": 2024,
+      "venue": "LREC-COLING 2024: The 2024 Joint International Conference on Computational …, 2024",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:eQOLeE2rZwMC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 8
+      }
+    },
+    "gs_0EnyYjriUFMC": {
+      "title": "CodeScout: Contextual Problem Statement Enhancement for Software Agents",
+      "year": 2026,
+      "venue": "Findings of ACL 2026: The 64th Annual Meeting of the Association for …, 2026",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:0EnyYjriUFMC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 6
+      }
+    },
+    "gs_5nxA0vEk-isC": {
+      "title": "AECP: Artifact-Exclusive Communication Protocol for Multi-Agent Code Generation",
+      "year": 2027,
+      "venue": "ICLR 2027: The Fifteenth International Conference on Learning Representations, 2027",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:5nxA0vEk-isC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 2
+      }
+    },
+    "gs_roLk4NBRz8UC": {
+      "title": "Multi-round, Chain-of-thought Post-editing for Unfaithful Summaries",
+      "year": 2025,
+      "venue": "arXiv preprint arXiv:2501.11273, 2025",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:roLk4NBRz8UC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 1
+      }
+    },
+    "gs_hqOjcs7Dif8C": {
+      "title": "Knowledge-intensive Natural Language Generation",
+      "year": 2024,
+      "venue": "The University of Texas at Dallas, 2024",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:hqOjcs7Dif8C",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 0
+      }
+    },
+    "gs_LkGwnXOMwfcC": {
+      "title": "Improving Citation Text Generation: Overcoming Limitations in Length Control",
+      "year": 2024,
+      "venue": "",
+      "url": "https://scholar.google.com/citations?view_op=view_citation&hl=en&user=DfYeDPwAAAAJ&pagesize=100&citation_for_view=DfYeDPwAAAAJ:LkGwnXOMwfcC",
+      "first_seen": "2026-12-28",
+      "snapshots": {
+        "2026-12-28": 0
+      }
+    }
+  }
 }

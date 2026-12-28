@@ -22,15 +22,28 @@ jobs:
           python-version: "3.11"
 
       - name: Fetch latest Google Scholar snapshot
+        id: fetch
         env:
           SCHOLAR_ID: ${{ vars.SCHOLAR_ID || 'DfYeDPwAAAAJ' }}
           SERPAPI_KEY: ${{ secrets.SERPAPI_KEY }}
-        run: python3 scripts/fetch_scholar.py --data-path data/scholar.json
+        run: |
+          set +e
+          python3 scripts/fetch_scholar.py --data-path data/scholar.json
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::Google Scholar blocked the GitHub Actions IP. Add a free SERPAPI_KEY repository secret, or run scripts/fetch_scholar.py --sync-icloud locally on your Mac."
+            exit 0
+          fi
+          exit "$code"
 
       - name: Validate JSON schema
+        if: steps.fetch.outputs.exit_code == '0'
         run: python3 scripts/validate_json.py data/scholar.json
 
       - name: Commit and push updated JSON
+        if: steps.fetch.outputs.exit_code == '0'
         run: |
           if git diff --quiet data/scholar.json; then
             echo "No changes to data/scholar.json."
