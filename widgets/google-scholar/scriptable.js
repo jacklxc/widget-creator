@@ -1,20 +1,25 @@
-// Google Scholar Recent Citation Growth Widget for iPhone Scriptable
+// Google Scholar Recent Citation Increments Widget for iPhone Scriptable
 // Source repo: https://github.com/jacklxc/widget-creator
 //
-// Features:
-//   - Direct iPhone fetch from Google Scholar (throttled to once every 6 hours)
-//   - Persists schema v2 history & per-paper citation deltas in iCloud `Scriptable/scholar.json`
-//   - Focuses on SHORT-TERM daily new citations and WHICH specific papers gained citations
-//   - Respects CAPTCHA/rate-limits: never bypasses, backs off 12h, falls back to iCloud/GitHub/cache
+// Shows ONLY what matters:
+//   - Total Citations + h-index + net new citations in your chosen window (default: 14 days)
+//   - WHICH specific papers gained citations in that window (pure increments, NO cumulative noise)
+//   - Daily new-citation bars matching your chosen window
 //
-// Widget Parameter (optional):
-//   - Empty: auto (iPhone direct fetch if >6h stale, otherwise freshest of iCloud/GitHub)
-//   - "refresh": force one direct fetch now (when testing in-app)
-//   - "icloud": read only iCloud `Scriptable/scholar.json` (no network fetch)
+// Direct iPhone fetch (6h throttled) persists compact history in iCloud `Scriptable/scholar.json`.
+// Respects CAPTCHA/rate-limits: never bypasses, backs off 12h, falls back to iCloud/GitHub/cache.
+//
+// Widget Parameter (optional, combine with "|"):
+//   - Empty: 14-day window + auto direct fetch (>6h stale)
+//   - "14" / "14d" / "7" / "30": set custom lookback window in days (1–120)
+//   - "refresh": force one direct fetch now
+//   - "icloud": read only iCloud `Scriptable/scholar.json` (no network)
 //   - "no-direct": skip direct Scholar fetch, use GitHub/iCloud only
 //   - "https://...": override fallback remote JSON URL
+//   Examples: "14", "30d", "7d|refresh", "14d|icloud"
 
 const DEFAULT_SCHOLAR_ID = "DfYeDPwAAAAJ";
+const DEFAULT_WINDOW_DAYS = 14;
 const DEFAULT_DATA_URL =
   "https://raw.githubusercontent.com/jacklxc/widget-creator/main/data/scholar.json";
 const ICLOUD_FILENAME = "scholar.json";
@@ -23,11 +28,11 @@ const META_FILENAME = "google-scholar-widget-meta.json";
 
 const DIRECT_REFRESH_MS = 6 * 60 * 60 * 1000; // 6 hours
 const BLOCK_BACKOFF_MS = 12 * 60 * 60 * 1000; // 12 hours after block/captcha
-const MAX_HISTORY_DAYS = 90;
-const MAX_DAILY_GAINS = 30;
-const MAX_PAPER_SNAPSHOT_DAYS = 60;
+const MAX_HISTORY_DAYS = 120;
+const MAX_DAILY_GAINS = 60;
+const MAX_PAPER_SNAPSHOT_DAYS = 120;
 const MAX_TOP_PAPERS = 8;
-const MAX_RECENT_GAINERS = 10;
+const MAX_RECENT_GAINERS = 15;
 const REQUEST_TIMEOUT = 12;
 
 const BLOCK_MARKERS = [
@@ -48,12 +53,39 @@ const THEME = {
   textMuted: Color.dynamic(new Color("#64748B"), new Color("#64748B")),
   accent: Color.dynamic(new Color("#2563EB"), new Color("#60A5FA")),
   barMuted: Color.dynamic(new Color("#CBD5E1"), new Color("#334155")),
-  positiveBg: Color.dynamic(new Color("#16A34A", 0.13), new Color("#22C55E", 0.22)),
+  positiveBg: Color.dynamic(new Color("#16A34A", 0.14), new Color("#22C55E", 0.22)),
   positiveText: Color.dynamic(new Color("#15803D"), new Color("#4ADE80")),
   neutralBg: Color.dynamic(new Color("#64748B", 0.11), new Color("#94A3B8", 0.16)),
   neutralText: Color.dynamic(new Color("#475569"), new Color("#CBD5E1")),
   divider: Color.dynamic(new Color("#0F172A", 0.08), new Color("#FFFFFF", 0.09)),
 };
+
+// ---------------- Parameter Parsing ----------------
+
+function parseWidgetParams(raw) {
+  let windowDays = DEFAULT_WINDOW_DAYS;
+  let mode = "auto"; // "auto" | "refresh" | "icloud" | "no-direct"
+  let remoteUrl = DEFAULT_DATA_URL;
+
+  const parts = String(raw || "")
+    .split(/[|,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const part of parts) {
+    const low = part.toLowerCase();
+    const dayMatch = low.match(/^(\d{1,3})d?$/);
+    if (dayMatch) {
+      const n = parseInt(dayMatch[1], 10);
+      if (n >= 1 && n <= 120) windowDays = n;
+    } else if (["refresh", "icloud", "no-direct"].includes(low)) {
+      mode = low;
+    } else if (/^https?:\/\//i.test(part)) {
+      remoteUrl = part;
+    }
+  }
+  return { windowDays, mode, remoteUrl };
+}
 
 // ---------------- Text & HTML Helpers ----------------
 
@@ -94,7 +126,6 @@ function makePaperId(title, url) {
       if (token) return `gs_${token}`;
     }
   }
-  // Simple deterministic FNV-1a 32-bit hash fallback
   const norm = String(title || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
   let h = 2166136261;
   for (let i = 0; i < norm.length; i++) {
@@ -151,7 +182,9 @@ function parseGoogleScholarHtml(pageHtml, scholarId) {
     const hrefMatch = attrs.match(/href=["']([^"']*)["']/i);
     if (hrefMatch && hrefMatch[1]) {
       const href = decodeHtml(hrefMatch[1]);
-      url = href.startsWith("http") ? href : `https://scholar.google.com${href.startsWith("/") ? "" : "/"}${href}`;
+      url = href.startsWith("http")
+        ? href
+        : `https://scholar.google.com${href.startsWith("/") ? "" : "/"}${href}`;
     }
 
     const grayMatches = [];
@@ -207,6 +240,12 @@ function shiftIsoDate(isoDate, deltaDays) {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + deltaDays);
   return isoDateUTC(d);
+}
+
+function diffDays(startIso, endIso) {
+  const a = Date.parse(`${startIso}T00:00:00Z`);
+  const b = Date.parse(`${endIso}T00:00:00Z`);
+  return Math.max(0, Math.round((b - a) / (24 * 60 * 60 * 1000)));
 }
 
 function baselineOnOrBefore(history, targetIso) {
@@ -297,11 +336,96 @@ function computeDailyGains(history) {
   return gains.slice(-MAX_DAILY_GAINS);
 }
 
+/**
+ * Dynamically compute per-paper and total citation increments for ANY windowDays
+ * directly from history + paper_history.
+ */
+function computeWindowSummary(data, windowDays) {
+  const history = Array.isArray(data.history) ? data.history : [];
+  const latest = history.length ? history[history.length - 1] : null;
+  const todayIso = latest ? latest.date : isoDateUTC(new Date());
+  const targetIso = shiftIsoDate(todayIso, -windowDays);
+
+  let baselineEntry = baselineOnOrBefore(history, targetIso);
+  let isPartialWindow = false;
+  if (!baselineEntry && history.length >= 2) {
+    baselineEntry = history[0];
+    isPartialWindow = true;
+  }
+
+  const baselineIso = baselineEntry ? baselineEntry.date : null;
+  const actualDays = baselineIso ? diffDays(baselineIso, todayIso) : 0;
+  const totalGain = baselineEntry && latest ? latest.citations - baselineEntry.citations : null;
+
+  const paperHistory = data.paper_history && typeof data.paper_history === "object" ? data.paper_history : {};
+  const gainers = [];
+
+  if (baselineIso) {
+    for (const [, rec] of Object.entries(paperHistory)) {
+      if (!rec || !rec.snapshots) continue;
+      const snaps = rec.snapshots;
+      const sDates = Object.keys(snaps).sort();
+      if (!sDates.length) continue;
+      const curCit = snaps[sDates[sDates.length - 1]];
+      const baseCit = countOnOrBefore(snaps, baselineIso);
+
+      if (baseCit !== null) {
+        const gain = curCit - baseCit;
+        if (gain > 0) {
+          gainers.push({
+            title: rec.title || "Untitled",
+            gain,
+            isNew: false,
+          });
+        }
+      } else if (rec.first_seen && rec.first_seen > baselineIso && curCit > 0) {
+        // Brand-new paper added during this window
+        gainers.push({
+          title: rec.title || "Untitled",
+          gain: curCit,
+          isNew: true,
+        });
+      }
+    }
+  }
+
+  gainers.sort((a, b) => (b.gain - a.gain) || (a.isNew === b.isNew ? 0 : a.isNew ? -1 : 1));
+
+  // Daily bars filtered to the selected window (capped to reasonable display)
+  const cutoffIso = shiftIsoDate(todayIso, -windowDays);
+  const dailyGains = (Array.isArray(data.daily_gains) ? data.daily_gains : []).filter(
+    (g) => g.date > cutoffIso
+  );
+
+  const label = !baselineIso
+    ? `${windowDays}d`
+    : isPartialWindow
+    ? `${actualDays}d`
+    : `${windowDays}d`;
+
+  const sectionTitle = !baselineIso
+    ? `NEW BY PAPER (${windowDays}D)`
+    : isPartialWindow
+    ? `NEW SINCE ${shortDate(baselineIso)} (${actualDays}D / GOAL ${windowDays}D)`
+    : `NEW BY PAPER (LAST ${windowDays}D)`;
+
+  return {
+    windowDays,
+    actualDays,
+    baselineIso,
+    isPartialWindow,
+    label,
+    sectionTitle,
+    totalGain,
+    gainers,
+    dailyGains,
+  };
+}
+
 function mergeSnapshot(existing, snapshot, nowDate = new Date()) {
   const todayIso = isoDateUTC(nowDate);
   const updatedAt = nowDate.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-  // 1. Global history (last 90 days)
   const histMap = {};
   if (existing && Array.isArray(existing.history)) {
     for (const h of existing.history) {
@@ -327,7 +451,6 @@ function mergeSnapshot(existing, snapshot, nowDate = new Date()) {
   const d7Iso = shiftIsoDate(todayIso, -7);
   const d30Iso = shiftIsoDate(todayIso, -30);
 
-  // 2. Per-paper compact history
   const migratingFromV1 = !(existing && existing.paper_history && typeof existing.paper_history === "object");
   const paperHistory = {};
   if (!migratingFromV1) {
@@ -387,13 +510,10 @@ function mergeSnapshot(existing, snapshot, nowDate = new Date()) {
 
     const prevCit = prevGlobalDate ? countOnOrBefore(rec.snapshots, prevGlobalDate) : null;
     const deltaPrev = prevCit !== null ? curCit - prevCit : null;
-
     const base7 = hasGlobal7d ? countOnOrBefore(rec.snapshots, d7Iso) : null;
     const delta7d = base7 !== null ? curCit - base7 : null;
-
     const base30 = hasGlobal30d ? countOnOrBefore(rec.snapshots, d30Iso) : null;
     const delta30d = base30 !== null ? curCit - base30 : null;
-
     const earliestD = sDates[0];
     const deltaSinceStart = earliestD < todayIso ? curCit - rec.snapshots[earliestD] : null;
 
@@ -560,11 +680,7 @@ function timestampMs(data) {
   return isNaN(ms) ? 0 : ms;
 }
 
-async function loadBestData(paramRaw) {
-  const param = (paramRaw || "").trim();
-  const mode = param.toLowerCase();
-  const remoteUrl = /^https?:\/\//i.test(param) ? param : DEFAULT_DATA_URL;
-
+async function loadBestData({ mode, remoteUrl }) {
   const icloud = await readICloudJson(ICLOUD_FILENAME);
   const validICloud = icloud && icloud.metrics ? icloud : null;
 
@@ -594,7 +710,6 @@ async function loadBestData(paramRaw) {
   const baseAgeMs = nowMs - timestampMs(base);
   const scholarId = (base && base.author && base.author.scholar_id) || DEFAULT_SCHOLAR_ID;
 
-  // 1. Try direct iPhone fetch when allowed & stale (or explicitly forced)
   if (allowDirect && (forceRefresh || (!inBackoff && baseAgeMs > DIRECT_REFRESH_MS))) {
     const directRes = await fetchScholarDirect(scholarId);
     if (directRes.ok) {
@@ -616,7 +731,6 @@ async function loadBestData(paramRaw) {
     }
   }
 
-  // 2. Compare with remote GitHub JSON if present
   const remote = await fetchRemoteJson(remoteUrl);
   let chosen = base;
   let sourceLabel = baseLabel;
@@ -651,42 +765,10 @@ function fmtNum(n) {
   return n.toLocaleString("en-US");
 }
 
-function fmtDelta(n, suffix) {
+function fmtGain(n, suffix) {
   if (typeof n !== "number" || !isFinite(n)) return suffix ? `— ${suffix}` : "—";
   const sign = n > 0 ? "+" : "";
   return suffix ? `${sign}${fmtNum(n)} ${suffix}` : `${sign}${fmtNum(n)}`;
-}
-
-function fmtPaperDelta(paper) {
-  if (!paper) return { text: "", isGain: false };
-  if (paper.is_new) return { text: "NEW", isGain: true };
-  if (typeof paper.delta_7d === "number" && paper.delta_7d > 0) {
-    return { text: `+${paper.delta_7d} · 7d`, isGain: true };
-  }
-  if (typeof paper.delta_prev === "number" && paper.delta_prev > 0) {
-    return { text: `+${paper.delta_prev}`, isGain: true };
-  }
-  if (typeof paper.delta_30d === "number" && paper.delta_30d > 0) {
-    return { text: `+${paper.delta_30d} · 30d`, isGain: true };
-  }
-  if (typeof paper.delta_since_start === "number" && paper.delta_since_start > 0) {
-    return { text: `+${paper.delta_since_start}`, isGain: true };
-  }
-  return { text: fmtNum(paper.citations), isGain: false };
-}
-
-function pickPrimaryDelta(deltas) {
-  const d = deltas || {};
-  if (d.last_7d && typeof d.last_7d.citations === "number") {
-    return { value: d.last_7d.citations, label: "7d" };
-  }
-  if (d.vs_previous && typeof d.vs_previous.citations === "number") {
-    return { value: d.vs_previous.citations, label: "new" };
-  }
-  if (d.since_start && typeof d.since_start.citations === "number") {
-    return { value: d.since_start.citations, label: "total+" };
-  }
-  return { value: null, label: "7d" };
 }
 
 function fmtUpdatedAt(iso, sourceLabel) {
@@ -726,7 +808,7 @@ function drawDailyGainsChart(dailyGains, width, height, maxBars, showLabels) {
   ctx.respectScreenScale = true;
 
   const maxGain = Math.max(...items.map((x) => Math.max(0, x.gain || 0)), 1);
-  const labelH = showLabels ? 13 * scale : 2 * scale;
+  const labelH = showLabels ? 12 * scale : 2 * scale;
   const topPad = 11 * scale;
   const barAreaH = height * scale - labelH - topPad;
   const gap = 3 * scale;
@@ -746,9 +828,7 @@ function drawDailyGainsChart(dailyGains, width, height, maxBars, showLabels) {
     const path = new Path();
     path.addRoundedRect(new Rect(x, y, barW, barH), 2.5 * scale, 2.5 * scale);
     ctx.addPath(path);
-    ctx.setFillColor(
-      g > 0 ? (isLatest ? THEME.positiveText : THEME.accent) : THEME.barMuted
-    );
+    ctx.setFillColor(g > 0 ? (isLatest ? THEME.positiveText : THEME.accent) : THEME.barMuted);
     ctx.fillPath();
 
     if (showLabels && g > 0 && (items.length <= 14 || isLatest || g === maxGain)) {
@@ -773,14 +853,29 @@ function drawDailyGainsChart(dailyGains, width, height, maxBars, showLabels) {
   return ctx.getImage();
 }
 
-function getPaperList(data) {
-  const gainers = Array.isArray(data.recent_gainers) ? data.recent_gainers : [];
-  if (gainers.length > 0) {
-    return { title: "RECENTLY CITED PAPERS", items: gainers, hasGains: true };
+function addGainRows(parent, gainers, limit, fontSize, spacing, emptyText) {
+  const shown = gainers.slice(0, limit);
+  if (!shown.length) {
+    const msg = parent.addText(emptyText);
+    msg.font = Font.regularSystemFont(Math.max(fontSize - 0.5, 9));
+    msg.textColor = THEME.textMuted;
+    return;
   }
-  const top = Array.isArray(data.top_papers) ? data.top_papers : [];
-  const since = data.tracking_since ? shortDate(data.tracking_since) : "";
-  return { title: since ? `TRACKING SINCE ${since}` : "TOP PAPERS", items: top, hasGains: false };
+
+  shown.forEach((p, idx) => {
+    const row = parent.addStack();
+    row.centerAlignContent();
+    const badgeTxt = p.isNew ? `NEW +${p.gain}` : `+${p.gain}`;
+    addPill(row, badgeTxt, true, Math.max(fontSize - 1, 8));
+    row.addSpacer(6);
+
+    const title = row.addText(p.title);
+    title.font = Font.mediumSystemFont(fontSize);
+    title.textColor = THEME.textPrimary;
+    title.lineLimit = 1;
+
+    if (idx < shown.length - 1) parent.addSpacer(spacing);
+  });
 }
 
 function buildErrorWidget() {
@@ -791,13 +886,13 @@ function buildErrorWidget() {
   t.font = Font.boldSystemFont(14);
   t.textColor = THEME.textPrimary;
   w.addSpacer(6);
-  const m = w.addText("No data yet. Check Wi-Fi/cellular connection and retry.");
+  const m = w.addText("No data yet. Check network and retry.");
   m.font = Font.regularSystemFont(10.5);
   m.textColor = THEME.textSecondary;
   return w;
 }
 
-function buildSmall(data, sourceLabel) {
+function buildSmall(data, win, sourceLabel) {
   const w = new ListWidget();
   w.backgroundGradient = makeBackgroundGradient();
   w.setPadding(12, 13, 11, 13);
@@ -805,59 +900,41 @@ function buildSmall(data, sourceLabel) {
 
   const head = w.addStack();
   head.centerAlignContent();
-  const tag = head.addText("SCHOLAR");
+  const tag = head.addText(`SCHOLAR`);
   tag.font = Font.boldSystemFont(9.5);
   tag.textColor = THEME.accent;
   head.addSpacer();
   const upd = head.addText(fmtUpdatedAt(data.updated_at, sourceLabel));
-  upd.font = Font.mediumSystemFont(7.8);
+  upd.font = Font.mediumSystemFont(7.5);
   upd.textColor = THEME.textMuted;
 
   w.addSpacer(4);
 
-  const total = w.addText(fmtNum(data.metrics.citations));
-  total.font = Font.boldRoundedSystemFont(30);
+  const kpi = w.addStack();
+  kpi.bottomAlignContent();
+  const total = kpi.addText(fmtNum(data.metrics.citations));
+  total.font = Font.boldRoundedSystemFont(28);
   total.textColor = THEME.textPrimary;
   total.minimumScaleFactor = 0.7;
   total.lineLimit = 1;
+  kpi.addSpacer();
+  const hTxt = kpi.addText(`h ${fmtNum(data.metrics.h_index)}`);
+  hTxt.font = Font.semiboldSystemFont(11);
+  hTxt.textColor = THEME.textSecondary;
 
-  const pd = pickPrimaryDelta(data.deltas);
-  addPill(w, fmtDelta(pd.value, pd.label), typeof pd.value === "number" && pd.value > 0, 9);
+  w.addSpacer(3);
+  addPill(w, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 9);
 
-  w.addSpacer(6);
+  w.addSpacer(7);
 
-  const chartImg = drawDailyGainsChart(data.daily_gains, 130, 28, 10, false);
-  if (chartImg) {
-    const img = w.addImage(chartImg);
-    img.imageSize = new Size(130, 28);
-    img.centerAlignImage();
-  } else {
-    const hint = w.addText(`h ${fmtNum(data.metrics.h_index)} · i10 ${fmtNum(data.metrics.i10_index)}`);
-    hint.font = Font.semiboldSystemFont(10);
-    hint.textColor = THEME.textSecondary;
-  }
+  const emptyTxt = win.baselineIso ? `No new in ${win.label}` : `Tracking since ${shortDate(data.tracking_since)}`;
+  addGainRows(w, win.gainers, 2, 9.5, 4, emptyTxt);
 
   w.addSpacer();
-
-  const { items, hasGains } = getPaperList(data);
-  if (hasGains && items.length > 0) {
-    const p = items[0];
-    const d = fmtPaperDelta(p);
-    const foot = w.addText(`${d.text} · ${p.title}`);
-    foot.font = Font.semiboldSystemFont(9);
-    foot.textColor = THEME.positiveText;
-    foot.lineLimit = 1;
-  } else {
-    const foot = w.addText(`Since ${shortDate(data.tracking_since)} · waiting Δ`);
-    foot.font = Font.mediumSystemFont(8.5);
-    foot.textColor = THEME.textMuted;
-    foot.lineLimit = 1;
-  }
-
   return w;
 }
 
-function buildMedium(data, sourceLabel) {
+function buildMedium(data, win, sourceLabel) {
   const w = new ListWidget();
   w.backgroundGradient = makeBackgroundGradient();
   w.setPadding(13, 15, 12, 15);
@@ -867,9 +944,10 @@ function buildMedium(data, sourceLabel) {
   row.layoutHorizontally();
   row.topAlignContent();
 
+  // Left: ONLY Total Citations, h-index, and window net gain
   const left = row.addStack();
   left.layoutVertically();
-  left.size = new Size(124, 0);
+  left.size = new Size(116, 0);
 
   const tag = left.addText("SCHOLAR");
   tag.font = Font.boldSystemFont(9.5);
@@ -884,31 +962,12 @@ function buildMedium(data, sourceLabel) {
   total.lineLimit = 1;
 
   left.addSpacer(3);
-
-  const d = data.deltas || {};
-  const bRow = left.addStack();
-  bRow.spacing = 4;
-  const vPrev = d.vs_previous ? d.vs_previous.citations : null;
-  const v7 = d.last_7d ? d.last_7d.citations : null;
-  addPill(bRow, fmtDelta(vPrev, "new"), typeof vPrev === "number" && vPrev > 0, 8.5);
-  addPill(bRow, fmtDelta(v7, "7d"), typeof v7 === "number" && v7 > 0, 8.5);
+  addPill(left, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 9);
 
   left.addSpacer(8);
-
-  const idxRow = left.addStack();
-  idxRow.spacing = 12;
-  const addIdx = (label, val) => {
-    const col = idxRow.addStack();
-    col.layoutVertically();
-    const vt = col.addText(fmtNum(val));
-    vt.font = Font.boldSystemFont(13);
-    vt.textColor = THEME.textPrimary;
-    const lt = col.addText(label);
-    lt.font = Font.mediumSystemFont(8.5);
-    lt.textColor = THEME.textMuted;
-  };
-  addIdx("h-index", data.metrics.h_index);
-  addIdx("i10", data.metrics.i10_index);
+  const hVal = left.addText(`h-index  ${fmtNum(data.metrics.h_index)}`);
+  hVal.font = Font.semiboldSystemFont(11.5);
+  hVal.textColor = THEME.textSecondary;
 
   left.addSpacer();
   const upd = left.addText(fmtUpdatedAt(data.updated_at, sourceLabel));
@@ -918,44 +977,24 @@ function buildMedium(data, sourceLabel) {
 
   row.addSpacer(10);
 
+  // Right: Pure per-paper increments for chosen window
   const right = row.addStack();
   right.layoutVertically();
 
-  const chartImg = drawDailyGainsChart(data.daily_gains, 174, 46, 12, true);
-  if (chartImg) {
-    const cLabel = right.addText("NEW CITATIONS (RECENT DAYS)");
-    cLabel.font = Font.boldSystemFont(8);
-    cLabel.textColor = THEME.textMuted;
-    right.addSpacer(2);
-    const img = right.addImage(chartImg);
-    img.imageSize = new Size(174, 46);
-    right.addSpacer(6);
-  }
-
-  const { title, items } = getPaperList(data);
-  const pHead = right.addText(title);
+  const pHead = right.addText(win.sectionTitle);
   pHead.font = Font.boldSystemFont(8);
   pHead.textColor = THEME.textMuted;
-  right.addSpacer(3);
+  right.addSpacer(5);
 
-  const showCount = chartImg ? 2 : 4;
-  items.slice(0, showCount).forEach((p, idx) => {
-    const pRow = right.addStack();
-    pRow.centerAlignContent();
-    const pd = fmtPaperDelta(p);
-    addPill(pRow, pd.text, pd.isGain, 8);
-    pRow.addSpacer(5);
-    const pt = pRow.addText(p.title || "Untitled");
-    pt.font = Font.mediumSystemFont(9.5);
-    pt.textColor = THEME.textPrimary;
-    pt.lineLimit = 1;
-    if (idx < Math.min(items.length, showCount) - 1) right.addSpacer(4);
-  });
+  const emptyTxt = win.baselineIso
+    ? `No paper gained citations in last ${win.label}.`
+    : `Baseline saved ${shortDate(data.tracking_since)}.\nNew paper gains appear on next update.`;
+  addGainRows(right, win.gainers, 5, 9.8, 5, emptyTxt);
 
   return w;
 }
 
-function buildLarge(data, sourceLabel) {
+function buildLarge(data, win, sourceLabel) {
   const w = new ListWidget();
   w.backgroundGradient = makeBackgroundGradient();
   w.setPadding(16, 16, 14, 16);
@@ -965,7 +1004,7 @@ function buildLarge(data, sourceLabel) {
   head.centerAlignContent();
   const tb = head.addStack();
   tb.layoutVertically();
-  const tag = tb.addText("GOOGLE SCHOLAR · RECENT GROWTH");
+  const tag = tb.addText(`GOOGLE SCHOLAR · LAST ${win.windowDays} DAYS`);
   tag.font = Font.boldSystemFont(9.5);
   tag.textColor = THEME.accent;
   const name = tb.addText((data.author && data.author.name) || "Citations");
@@ -984,98 +1023,55 @@ function buildLarge(data, sourceLabel) {
   total.font = Font.boldRoundedSystemFont(36);
   total.textColor = THEME.textPrimary;
   kpi.addSpacer(10);
-
-  const d = data.deltas || {};
-  const pills = kpi.addStack();
-  pills.layoutVertically();
-  pills.spacing = 4;
-  const v7 = d.last_7d ? d.last_7d.citations : null;
-  const v30 = d.last_30d ? d.last_30d.citations : null;
-  const vPrev = d.vs_previous ? d.vs_previous.citations : null;
-  addPill(pills, fmtDelta(vPrev, "new"), typeof vPrev === "number" && vPrev > 0, 9);
-  const p2 = pills.addStack();
-  p2.spacing = 4;
-  addPill(p2, fmtDelta(v7, "7d"), typeof v7 === "number" && v7 > 0, 9);
-  addPill(p2, fmtDelta(v30, "30d"), typeof v30 === "number" && v30 > 0, 9);
-
+  addPill(kpi, fmtGain(win.totalGain, win.label), typeof win.totalGain === "number" && win.totalGain > 0, 10);
   kpi.addSpacer();
-  const idxs = kpi.addStack();
-  idxs.spacing = 12;
-  const addIdx = (lbl, val) => {
-    const col = idxs.addStack();
-    col.layoutVertically();
-    const v = col.addText(fmtNum(val));
-    v.font = Font.boldSystemFont(15);
-    v.textColor = THEME.textPrimary;
-    const l = col.addText(lbl);
-    l.font = Font.mediumSystemFont(8.5);
-    l.textColor = THEME.textMuted;
-  };
-  addIdx("h-index", data.metrics.h_index);
-  addIdx("i10", data.metrics.i10_index);
+
+  const hCol = kpi.addStack();
+  hCol.layoutVertically();
+  const hv = hCol.addText(fmtNum(data.metrics.h_index));
+  hv.font = Font.boldSystemFont(18);
+  hv.textColor = THEME.textPrimary;
+  const hl = hCol.addText("h-index");
+  hl.font = Font.mediumSystemFont(9);
+  hl.textColor = THEME.textMuted;
 
   w.addSpacer(10);
 
-  const chartImg = drawDailyGainsChart(data.daily_gains, 300, 74, 21, true);
+  const maxBars = Math.min(Math.max(win.windowDays, 7), 30);
+  const chartImg = drawDailyGainsChart(win.dailyGains, 300, 56, maxBars, true);
   if (chartImg) {
-    const cLabel = w.addText("DAILY NEW CITATIONS");
-    cLabel.font = Font.boldSystemFont(9);
+    const cLabel = w.addText(`DAILY NEW CITATIONS (${win.label.toUpperCase()})`);
+    cLabel.font = Font.boldSystemFont(8.5);
     cLabel.textColor = THEME.textMuted;
-    w.addSpacer(3);
+    w.addSpacer(2);
     const img = w.addImage(chartImg);
-    img.imageSize = new Size(300, 74);
+    img.imageSize = new Size(300, 56);
     img.centerAlignImage();
-  } else {
-    const note = w.addText(
-      `Baseline recorded on ${shortDate(data.tracking_since)}. Daily new-citation bars & paper deltas will appear on the next update.`
-    );
-    note.font = Font.regularSystemFont(10.5);
-    note.textColor = THEME.textSecondary;
+    w.addSpacer(8);
   }
 
-  w.addSpacer(10);
   const div = w.addStack();
   div.size = new Size(0, 1);
   div.backgroundColor = THEME.divider;
   w.addSpacer(8);
 
-  const { title, items } = getPaperList(data);
-  const pHead = w.addText(title);
+  const pHead = w.addText(win.sectionTitle);
   pHead.font = Font.boldSystemFont(9);
   pHead.textColor = THEME.textMuted;
-  w.addSpacer(5);
+  w.addSpacer(6);
 
-  items.slice(0, 5).forEach((p, idx) => {
-    const pRow = w.addStack();
-    pRow.centerAlignContent();
-    const pd = fmtPaperDelta(p);
-    addPill(pRow, pd.text, pd.isGain, 8.5);
-    pRow.addSpacer(7);
-
-    const textCol = pRow.addStack();
-    textCol.layoutVertically();
-    const pt = textCol.addText(p.title || "Untitled");
-    pt.font = Font.mediumSystemFont(10.5);
-    pt.textColor = THEME.textPrimary;
-    pt.lineLimit = 1;
-    const subParts = [];
-    if (p.year) subParts.push(String(p.year));
-    if (typeof p.citations === "number") subParts.push(`${fmtNum(p.citations)} total`);
-    if (subParts.length) {
-      const sub = textCol.addText(subParts.join(" · "));
-      sub.font = Font.regularSystemFont(8.5);
-      sub.textColor = THEME.textMuted;
-    }
-
-    if (idx < Math.min(items.length, 5) - 1) w.addSpacer(6);
-  });
+  const emptyTxt = win.baselineIso
+    ? `No paper gained citations in this ${win.label} window.`
+    : `Baseline saved ${shortDate(data.tracking_since)}.\nPer-paper citation increments will show here once new citations arrive.`;
+  addGainRows(w, win.gainers, 8, 10.5, 6, emptyTxt);
 
   w.addSpacer();
   return w;
 }
 
 async function main() {
-  const { data, sourceLabel } = await loadBestData(args.widgetParameter);
+  const params = parseWidgetParams(args.widgetParameter);
+  const { data, sourceLabel } = await loadBestData(params);
   if (!data) {
     const empty = buildErrorWidget();
     if (config.runsInWidget) Script.setWidget(empty);
@@ -1084,13 +1080,14 @@ async function main() {
     return;
   }
 
+  const win = computeWindowSummary(data, params.windowDays);
   const family = config.widgetFamily || "medium";
   const widget =
     family === "small"
-      ? buildSmall(data, sourceLabel)
+      ? buildSmall(data, win, sourceLabel)
       : family === "large"
-      ? buildLarge(data, sourceLabel)
-      : buildMedium(data, sourceLabel);
+      ? buildLarge(data, win, sourceLabel)
+      : buildMedium(data, win, sourceLabel);
 
   if (config.runsInWidget) Script.setWidget(widget);
   else await widget.presentMedium();
