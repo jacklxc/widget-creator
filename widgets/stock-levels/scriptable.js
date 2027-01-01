@@ -172,6 +172,14 @@ function buildEmptyWidget() {
   return w;
 }
 
+function fgStyle(score) {
+  if (typeof score !== "number") return { color: THEME.textMuted, bg: THEME.neutralBg };
+  if (score <= 25) return { color: THEME.red, bg: THEME.redBg };
+  if (score <= 45) return { color: THEME.amber, bg: THEME.amberBg };
+  if (score <= 55) return { color: THEME.textSecondary, bg: THEME.neutralBg };
+  return { color: THEME.green, bg: THEME.greenBg };
+}
+
 function buildSmall(data, sourceLabel) {
   const w = new ListWidget();
   w.backgroundGradient = makeGradient();
@@ -183,11 +191,16 @@ function buildSmall(data, sourceLabel) {
   title.font = Font.boldSystemFont(10);
   title.textColor = THEME.accent;
   head.addSpacer();
-  const tCount = data.triggered_count || 0;
-  const aCount = data.approaching_count || 0;
-  const badge = head.addText(`${tCount}T · ${aCount}N`);
-  badge.font = Font.semiboldSystemFont(9);
-  badge.textColor = tCount > 0 ? THEME.green : THEME.textMuted;
+  if (data.sentiment && typeof data.sentiment.score === "number") {
+    const fg = fgStyle(data.sentiment.score);
+    addPill(head, `F&G ${Math.round(data.sentiment.score)}`, fg.color, fg.bg, 8);
+  } else {
+    const tCount = data.triggered_count || 0;
+    const aCount = data.approaching_count || 0;
+    const badge = head.addText(`${tCount}T · ${aCount}N`);
+    badge.font = Font.semiboldSystemFont(9);
+    badge.textColor = tCount > 0 ? THEME.green : THEME.textMuted;
+  }
 
   w.addSpacer(6);
 
@@ -244,10 +257,13 @@ function buildMedium(data, sourceLabel) {
   const title = head.addText("STOCK LEVELS");
   title.font = Font.boldSystemFont(10);
   title.textColor = THEME.accent;
-  head.addSpacer(8);
-  addPill(head, `${data.triggered_count || 0} Triggered`, THEME.green, THEME.greenBg, 8.5);
-  head.addSpacer(4);
-  addPill(head, `${data.approaching_count || 0} Near`, THEME.amber, THEME.amberBg, 8.5);
+  head.addSpacer(6);
+  if (data.sentiment && typeof data.sentiment.score === "number") {
+    const fg = fgStyle(data.sentiment.score);
+    addPill(head, `F&G ${Math.round(data.sentiment.score)} ${data.sentiment.rating || ""}`.trim(), fg.color, fg.bg, 8.2);
+    head.addSpacer(4);
+  }
+  addPill(head, `${data.approaching_count || 0} Near`, THEME.amber, THEME.amberBg, 8.2);
   head.addSpacer();
   const updated = head.addText(fmtTime(data.updated_at, sourceLabel));
   updated.font = Font.mediumSystemFont(8.5);
@@ -316,7 +332,12 @@ function buildLarge(data, sourceLabel) {
   const tag = tBlock.addText("STOCK & ETF LEVELS");
   tag.font = Font.boldSystemFont(10);
   tag.textColor = THEME.accent;
-  const sub = tBlock.addText(`${data.count || 0} tracked · ${data.triggered_count || 0} triggered · ${data.approaching_count || 0} near`);
+  const sub = tBlock.addText(
+    `${data.count || 0} tracked · ${data.triggered_count || 0} triggered · ${data.approaching_count || 0} near` +
+      (data.sentiment && typeof data.sentiment.score === "number"
+        ? ` · F&G ${Math.round(data.sentiment.score)} (${data.sentiment.rating})`
+        : "")
+  );
   sub.font = Font.mediumSystemFont(10.5);
   sub.textColor = THEME.textSecondary;
   head.addSpacer();
